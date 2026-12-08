@@ -87,6 +87,9 @@ B.1 (backend). Urutan tugas:
   `/actuator/health`, Swagger. Selain itu wajib token.
 - `POST /subscriptions` dengan `clientRef` yang sudah ada mengembalikan data lama (aman
   diulang). `PUT` membawa `version`; `version` lama → 409.
+- `clientRef` boleh tidak dikirim (B.1.7): server lalu membuat UUID sendiri sebelum
+  menyimpan, karena kolom `client_ref` NOT NULL. Ini supaya demo lewat Swagger/curl tidak
+  perlu mengetik UUID. Idempotensi hanya berlaku bila `clientRef` dikirim klien.
 
 ## Rahasia
 

@@ -81,8 +81,16 @@ src/main/java/com/hafizadra/substrack/api/
 src/main/resources/
 ├── application.yml                 # konfigurasi umum; rahasia dari .env
 ├── application-test.yml            # profil test: database substrack_test
-└── db/migration/                   # migrasi Flyway (mulai B.1.2)
+└── db/migration/
+    ├── V1__init.sql                # tabel users, categories, catalog_services, subscriptions
+    └── V2__seed.sql                # 6 kategori + 25 layanan katalog (sama dengan seed aplikasi)
+src/test/java/com/hafizadra/substrack/api/
+└── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
 ```
+
+File migrasi yang sudah di-commit tidak pernah diubah; perubahan skema selalu lewat file
+`V<n>__*.sql` baru. Flyway memberi peringatan bahwa MySQL 9.5 lebih baru dari versi yang
+sudah diverifikasinya (9.4); peringatan ini diketahui dan tidak mengganggu.
 
 Paket per fitur (`auth`, `user`, `subscription`, `category`, `catalog`) ditambahkan di
 tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
@@ -92,5 +100,6 @@ tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md
 | Tugas | Isi | Status |
 |---|---|---|
 | B.1.1 | Kerangka proyek, MySQL lokal, health check, Swagger | Selesai |
-| B.1.2 | Skema MySQL (Flyway) dan data awal kategori/katalog | Berikutnya |
-| B.1.3–B.1.9 | Daftar, masuk (JWT), kategori, katalog, CRUD langganan, siap demo | Belum |
+| B.1.2 | Skema MySQL (Flyway) dan data awal kategori/katalog | Selesai |
+| B.1.3 | Daftar akun (register) | Berikutnya |
+| B.1.4–B.1.9 | Masuk (JWT), kategori, katalog, CRUD langganan, siap demo | Belum |
