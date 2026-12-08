@@ -72,15 +72,47 @@ pertama kali, macOS bisa menanyakan izin firewall untuk Java; pilih Allow.
 
 Mematikan MySQL setelah selesai: `mysql.server stop`.
 
+## Endpoint auth
+
+Semua alamat API diawali `/api/v1`. Selain register, login, health check, dan Swagger, setiap
+permintaan wajib membawa header `Authorization: Bearer <accessToken>`. Tanpa token yang sah
+jawabannya `401` dengan `code: "UNAUTHORIZED"`. Token berlaku 7 hari dan tidak ada refresh
+token; setelah kedaluwarsa, aplikasi login ulang.
+
+```sh
+# Daftar (US-01)
+curl -i -X POST localhost:8080/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"budi@mail.com","password":"rahasia123"}'
+
+# Masuk: simpan accessToken dari respons
+TOKEN=$(curl -s -X POST localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"budi@mail.com","password":"rahasia123"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])')
+
+# Profil pemilik token
+curl -i localhost:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN"
+
+# Token salah → 401 UNAUTHORIZED
+curl -i localhost:8080/api/v1/auth/me -H 'Authorization: Bearer salah'
+```
+
+Login yang gagal, baik karena email tidak terdaftar maupun password salah, selalu dijawab
+`401` `INVALID_CREDENTIALS` "Email atau password salah" dengan isi yang identik.
+
+Di Swagger UI, tombol **Authorize** menerima `accessToken` (tanpa kata `Bearer`) dan
+memakainya untuk endpoint bergembok, misalnya `/auth/me`.
+
 ## Struktur
 
 ```text
 src/main/java/com/hafizadra/substrack/api/
 ├── SubstrackApiApplication.java
-├── auth/                           # register (B.1.3); login dan JWT menyusul (B.1.4)
+├── auth/                           # register, login, GET /auth/me, pembuatan token
 ├── user/                           # entity User, repository, UserResponse
 ├── common/                         # format error ProblemDetail, validasi batas byte
-└── config/SecurityConfig.java      # aturan akses HTTP, BCrypt
+└── config/                         # aturan akses HTTP, BCrypt, kunci JWT, skema Swagger
 src/main/resources/
 ├── application.yml                 # konfigurasi umum; rahasia dari .env
 ├── application-test.yml            # profil test: database substrack_test
@@ -89,7 +121,8 @@ src/main/resources/
     └── V2__seed.sql                # 6 kategori + 25 layanan katalog (sama dengan seed aplikasi)
 src/test/java/com/hafizadra/substrack/api/
 ├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
-├── auth/                           # test register lewat MockMvc
+├── auth/                           # test register, login, dan /auth/me lewat MockMvc
+├── config/                         # unit test panjang kunci JWT
 └── common/validation/              # unit test batas 72 byte
 ```
 
@@ -106,5 +139,5 @@ Paket `subscription`, `category`, dan `catalog` ditambahkan di tugas berikutnya.
 | B.1.1 | Kerangka proyek, MySQL lokal, health check, Swagger | Selesai |
 | B.1.2 | Skema MySQL (Flyway) dan data awal kategori/katalog | Selesai |
 | B.1.3 | Daftar akun (register) | Selesai |
-| B.1.4 | Masuk (login), JWT, `GET /auth/me` | Berikutnya |
+| B.1.4 | Masuk (login), JWT, `GET /auth/me` | Selesai |
 | B.1.5–B.1.9 | Kategori, katalog, CRUD langganan, siap demo | Belum |

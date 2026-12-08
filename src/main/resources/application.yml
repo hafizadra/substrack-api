@@ -34,6 +34,13 @@ management:
     health:
       show-details: never
 
+substrack:
+  jwt:
+    # Kosong bila variabel tidak ada; JwtConfig lalu menolak start dengan pesan jelas.
+    secret: ${SUBSTRACK_JWT_SECRET:}
+    issuer: substrack-api
+    ttl: 7d
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

@@ -85,6 +85,20 @@ B.1 (backend). Urutan tugas:
   (`substrack-api`), `iat`, `exp`. Berlaku 7 hari, tanpa refresh token. Stateless.
 - Publik tanpa token: `/auth/register`, `/auth/login`, `/categories`, `/catalog-services`,
   `/actuator/health`, Swagger. Selain itu wajib token.
+- Keputusan B.1.4:
+  - Semua 401 karena token (tanpa token, rusak, kunci lain, kedaluwarsa, `alg` lain, pengguna
+    sudah tidak ada) memakai satu pesan: `UNAUTHORIZED` "Sesi tidak valid atau sudah berakhir.
+    Silakan masuk kembali." Klien tidak diberi tahu bagian token mana yang salah.
+  - Login selalu menjalankan BCrypt tepat sekali: email tidak terdaftar dibandingkan dengan
+    hash dummy, password > 72 byte diganti nilai acak. Respons dan waktunya setara dengan
+    password salah (`INVALID_CREDENTIALS`).
+  - Header `Authorization` diabaikan di `POST /auth/register` dan `POST /auth/login`, supaya
+    token lama di aplikasi tidak menghalangi login ulang.
+  - Body 401 hanya ditulis oleh `GlobalExceptionHandler` (handler `UnauthorizedException`,
+    termasuk header `WWW-Authenticate: Bearer`); entry point Spring Security meneruskan ke
+    sana lewat `HandlerExceptionResolver`. Jangan menulis JSON 401 di tempat lain.
+  - Kunci JWT = byte UTF-8 `SUBSTRACK_JWT_SECRET` apa adanya, minimal 32 byte; lebih pendek
+    → aplikasi gagal start.
 - `POST /subscriptions` dengan `clientRef` yang sudah ada mengembalikan data lama (aman
   diulang). `PUT` membawa `version`; `version` lama → 409.
 - `clientRef` boleh tidak dikirim (B.1.7): server lalu membuat UUID sendiri sebelum

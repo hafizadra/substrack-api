@@ -299,7 +299,9 @@ class RegisterTest {
     @Test
     void endpointLainTetapTertutup() throws Exception {
         // Hanya POST register yang dibuka; GET ke alamat yang sama tetap butuh login.
-        // Sebelum JWT (B.1.4) penolakannya 403; setelahnya menjadi 401.
-        mockMvc.perform(get(URL)).andExpect(status().isForbidden());
+        // Sejak JWT (B.1.4) penolakannya 401 (sebelumnya 403).
+        mockMvc.perform(get(URL))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 }

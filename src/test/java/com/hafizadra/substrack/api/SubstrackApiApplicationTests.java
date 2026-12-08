@@ -47,9 +47,10 @@ class SubstrackApiApplicationTests {
 
     @Test
     void alamatLainDitolakTanpaLogin() throws Exception {
-        // B.1.1 belum punya login, jadi penolakannya 403. Setelah JWT dipasang
-        // di B.1.4, permintaan tanpa token menjadi 401.
+        // Sejak B.1.4 (JWT): tanpa token jawabannya 401 berformat ProblemDetail.
+        // Sebelumnya 403 karena belum ada entry point login sama sekali.
         mockMvc.perform(get("/api/v1/subscriptions"))
-            .andExpect(status().isForbidden());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 }

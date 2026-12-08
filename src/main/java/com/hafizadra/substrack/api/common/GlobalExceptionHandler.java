@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +50,18 @@ public class GlobalExceptionHandler {
     ResponseEntity<ProblemDetail> bodyTidakTerbaca(HttpMessageNotReadableException e, HttpServletRequest request) {
         return ResponseEntity.of(problem(request, HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST",
             "Format permintaan tidak valid", "Body harus berupa JSON yang valid.")).build();
+    }
+
+    /**
+     * 401 karena token: dari filter keamanan (lewat ProblemAuthenticationEntryPoint)
+     * maupun dari service. RFC 6750 meminta header WWW-Authenticate menyebut skema
+     * Bearer; dipasang di sini supaya kedua jalur itu sama persis.
+     */
+    @ExceptionHandler(UnauthorizedException.class)
+    ResponseEntity<ProblemDetail> tidakTerautentikasi(UnauthorizedException e, HttpServletRequest request) {
+        return ResponseEntity.status(e.getStatus())
+            .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+            .body(problem(request, e.getStatus(), e.getCode(), e.getMessage(), e.getMessage()));
     }
 
     @ExceptionHandler(ApiException.class)
