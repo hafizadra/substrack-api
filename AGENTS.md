@@ -1,0 +1,139 @@
+# AGENTS.md — SubsTrack API (Spring Boot)
+
+Instruksi untuk AI coding agent. Baca file ini di awal setiap sesi.
+
+## Tentang project
+
+Backend untuk aplikasi mobile **SubsTrack** (repo `hafizadra/substrack`, Flutter): akun pengguna
+(US-01) dan penyimpanan langganan di server untuk sinkronisasi. Tahap 2 tugas perorangan mata
+kuliah Mobile App Development, Informatika Universitas Ciputra.
+
+- Nama aplikasi yang tampil ke pengguna adalah **"SubsTrack"**. Pesan error API yang bisa tampil
+  di aplikasi memakai bahasa Indonesia.
+- Sumber kebenaran perilaku bisnis tetap di repo aplikasi: `docs/requirements.md` (US-xx, BR-xx),
+  `docs/architecture.md`, dan `docs/roadmap.md` (Tahap 2: B.1 backend, B.2 login di Flutter,
+  B.3 sinkronisasi). Repo ini tidak menyalin aturan itu; sebut nomornya.
+- Server hanya berjalan lokal di MacBook (tanpa hosting). Penilaian lewat presentasi.
+- Repo ini **publik**.
+
+## Tahap saat ini
+
+B.1 (backend). Urutan tugas:
+
+| Tugas | Isi |
+|---|---|
+| B.1.1 | Kerangka proyek, MySQL lokal, health check, Swagger |
+| B.1.2 | Flyway `V1__init.sql` (tabel, CHECK, FK, index) dan `V2__seed.sql` (kategori, katalog) |
+| B.1.3 | Register: entity User, BCrypt, validasi, format error |
+| B.1.4 | Login, pembuatan JWT, resource server, `GET /auth/me` |
+| B.1.5 | `GET /categories`, `GET /catalog-services` |
+| B.1.6 | Langganan: baca daftar dan satu item, isolasi pemilik |
+| B.1.7 | Langganan: buat, semua validasi, `clientRef` aman diulang |
+| B.1.8 | Langganan: ubah (dengan `version`) dan hapus |
+| B.1.9 | Siap demo: README endpoint + contoh `curl`, Swagger, akses dari iPhone lewat IP Mac |
+
+## Teknologi (sudah final)
+
+- Java 21, Spring Boot 4.2.0, Maven Wrapper (`./mvnw`)
+- MySQL 9.5 lokal (Homebrew); skema hanya lewat Flyway, Hibernate `ddl-auto=validate`
+- Spring Security + OAuth2 Resource Server (JWT HS256 lewat Nimbus), BCrypt
+- springdoc-openapi 3.2.1 (Swagger UI)
+- Test: starter test Spring Boot 4 per modul, MockMvc, database MySQL lokal `substrack_test`
+  (tanpa Docker/Testcontainers, tanpa H2)
+- **Jangan menambah, mengganti, atau meng-upgrade dependensi tanpa persetujuan saya.**
+
+## Aturan arsitektur
+
+- Paket per fitur di `com.hafizadra.substrack.api`: `auth`, `user`, `subscription`, `category`,
+  `catalog`, `common` (format error, handler global), `config` (security, JWT).
+- Alur satu arah: Controller → Service → Repository (Spring Data JPA). Controller tidak
+  memanggil repository. Service memegang aturan bisnis dan transaksi.
+- DTO request/response memakai `record` Java, terpisah dari entity. Entity tidak pernah
+  dikirim langsung sebagai JSON. Tanpa Lombok.
+- Langganan selalu dibatasi pemiliknya. Data milik pengguna lain dijawab **404**, bukan 403.
+
+## Aturan data yang tidak boleh dilanggar
+
+- Uang = `int` rupiah di Java, `INT` di MySQL, integer di JSON. Jangan pernah `double`,
+  `float`, atau `BigDecimal` untuk uang.
+- Tanggal tagihan dan trial = `LocalDate` di Java, `DATE` di MySQL, `"YYYY-MM-DD"` di JSON.
+  `createdAt`/`updatedAt` = `Instant`, `DATETIME(3)` UTC.
+- Zona waktu dikunci UTC: `connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true` di
+  URL JDBC dan `hibernate.jdbc.time_zone=UTC`. Wajib ada test bahwa DATE `"2026-12-12"` dibaca
+  kembali persis `"2026-12-12"`.
+- Enum ditulis huruf besar di database dan JSON: status `TRIAL`, `ACTIVE`, `PAUSED`,
+  `CANCELLED`, `EXPIRED`; siklus `WEEKLY`, `MONTHLY`, `QUARTERLY`, `YEARLY`.
+- ID kategori dan katalog di seed **sama** dengan seed Drift di aplikasi.
+- Aturan sederhana ditegakkan dua kali: di Service (pesan yang jelas) **dan** sebagai CHECK di
+  tabel. Untuk `subscriptions`, selain padanan CHECK di Drift (`lib/data/database/tables.dart`):
+  YEARLY wajib `billing_month`, pengingat 7 hari ditolak untuk WEEKLY (BR-04), dan TRIAL berarti
+  `price_idr = price_after_trial_idr` (BR-06). Jangan memakai kolom yang punya aksi FK
+  (`user_id`, `category_id`, `catalog_service_id`) di dalam CHECK, karena MySQL melarangnya.
+  Setiap CHECK punya test INSERT yang melanggarnya.
+- Rentang tanggal BR-13 tidak dicek di server (bergantung pada "hari ini" di HP).
+- Hapus langganan = hapus permanen.
+
+## Auth dan API
+
+- Prefix `/api/v1`. JSON camelCase. Error memakai ProblemDetail (RFC 9457) ditambah `code` dan
+  `errors` per kolom, pesan bahasa Indonesia.
+- Register: email + password saja. Email disimpan huruf kecil dan di-trim; email ganda →
+  409 "Email sudah digunakan". Password minimal 8 dan maksimal 64 karakter, **dan** paling
+  banyak 72 byte UTF-8 (batas BCrypt); pesan bahasa Indonesia, bukan error 500.
+- Login salah → 401 "Email atau password salah" (tidak menyebut bagian mana yang salah).
+- JWT HS256, rahasia dari `SUBSTRACK_JWT_SECRET`; klaim `sub` (id pengguna), `role`, `iss`
+  (`substrack-api`), `iat`, `exp`. Berlaku 7 hari, tanpa refresh token. Stateless.
+- Publik tanpa token: `/auth/register`, `/auth/login`, `/categories`, `/catalog-services`,
+  `/actuator/health`, Swagger. Selain itu wajib token.
+- `POST /subscriptions` dengan `clientRef` yang sudah ada mengembalikan data lama (aman
+  diulang). `PUT` membawa `version`; `version` lama → 409.
+
+## Rahasia
+
+- Rahasia (password database, JWT secret) hanya di `.env` (izin 600) atau variabel environment.
+  `.env` ada di `.gitignore`; contohnya di `.env.example` **tanpa nilai**.
+- Jangan pernah menampilkan nilai rahasia di output, log, laporan, atau commit.
+- Sebelum commit, pastikan `.env` tidak ikut: `git check-ignore .env` dan `git status`.
+- `git config user.email` di repo ini memakai alamat noreply GitHub.
+
+## Aturan test
+
+- Setiap aturan bisnis yang diimplementasikan punya test; sebut nomor BR/US di komentar test.
+- Semua test berjalan dengan profil `test` (diaktifkan `maven-surefire-plugin`) dan database
+  `substrack_test`. Test tidak pernah menyentuh database `substrack`.
+- MySQL harus menyala sebelum `./mvnw test`.
+
+## Gaya kode
+
+- Indentasi 4 spasi. Kelas PascalCase, metode dan variabel camelCase, konstanta UPPER_SNAKE.
+- Nama test boleh bahasa Indonesia dan mendeskripsikan perilaku
+  (`emailGandaDitolakDenganPesan`).
+- Komentar dan Javadoc bahasa Indonesia, menjelaskan alasan, bukan mengulang kode.
+- File SQL Flyway tidak pernah diubah setelah di-commit; perubahan skema = file migrasi baru.
+
+## Perintah
+
+- Nyalakan MySQL: `mysql.server start`
+- Test: `./mvnw test`
+- Jalankan: `./mvnw spring-boot:run`
+- Cek: `curl localhost:8080/actuator/health`
+
+## Aturan kerja
+
+1. Untuk tugas yang menyentuh lebih dari satu file: jelaskan rencana (file yang dibuat/diubah)
+   dan tunggu persetujuan saya sebelum menulis kode.
+2. Kerjakan satu tugas per sesi. Ubah hanya file yang relevan dengan tugas itu. Jangan
+   refactor, rename, atau memformat ulang file lain.
+3. Jangan mengubah `pom.xml`, migrasi Flyway yang sudah di-commit, atau konfigurasi security
+   tanpa menyebutkannya di rencana.
+4. Jangan menghapus atau melemahkan test agar lulus. Kalau test lama gagal, laporkan dan
+   jelaskan.
+5. Perbaiki penyebab error, bukan gejalanya. Jangan membungkam error dengan `catch` umum.
+6. Setelah selesai: jalankan `./mvnw test` (harus lulus), lalu ringkas file yang diubah,
+   alasannya, dan cara saya mengujinya secara manual.
+7. Perbarui tabel status di `README.md`. Catatan keputusan penting ditulis juga di
+   `docs/progress.md` repo aplikasi, tetapi hanya bila saya mengizinkan perubahan di repo itu.
+8. Saya sedang belajar Spring Boot: jelaskan konsep Java/Spring baru yang kamu pakai dengan
+   bahasa sederhana.
+9. Kalau requirements ambigu atau bertentangan dengan permintaan saya, tanyakan dulu.
+10. Laporan dalam bahasa Indonesia.

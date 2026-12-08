@@ -1,0 +1,5 @@
+# Profil "test", diaktifkan maven-surefire-plugin untuk semua test (pom.xml).
+# Test memakai database terpisah, tidak pernah database pengembangan.
+spring:
+  datasource:
+    url: ${SUBSTRACK_DB_TEST_URL}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true

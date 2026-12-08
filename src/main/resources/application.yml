@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: substrack-api
+  config:
+    # Rahasia lokal (password DB, JWT secret) dibaca dari .env di folder proyek.
+    # .env tidak di-commit; contoh variabelnya ada di .env.example.
+    # Variabel environment dengan nama sama tetap menang atas isi .env.
+    import: optional:file:.env[.properties]
+  datasource:
+    # Sesi JDBC dikunci ke UTC supaya tanggal dan waktu tidak bergeser
+    # mengikuti zona waktu MacBook.
+    url: ${SUBSTRACK_DB_URL}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: ${SUBSTRACK_DB_USERNAME}
+    password: ${SUBSTRACK_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Skema milik Flyway (src/main/resources/db/migration). Hibernate hanya
+      # memeriksa bahwa entity cocok dengan tabel, tidak pernah membuat tabel.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
