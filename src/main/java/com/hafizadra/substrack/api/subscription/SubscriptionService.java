@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,7 +18,7 @@ import com.hafizadra.substrack.api.common.FieldValidationException;
 import com.hafizadra.substrack.api.common.UnauthorizedException;
 
 /**
- * Aturan langganan (B.1.6 baca, B.1.7 buat). Setiap method menerima id pemilik yang
+ * Aturan langganan (B.1.6 baca, B.1.7 buat, B.1.8 ubah dan hapus). Setiap method menerima id pemilik yang
  * sudah diperiksa CurrentUser, dan setiap query selalu dibatasi id itu.
  */
 @Service
@@ -75,6 +76,83 @@ public class SubscriptionService {
      * kembar bersamaan tidak merusak query pembacaan ulang sesudahnya.
      */
     public HasilBuat buat(long userId, SubscriptionCreateRequest request) {
+        validasi(request);
+
+        if (request.clientRef() != null) {
+            Optional<Subscription> lama = subscriptions.findByUserIdAndClientRef(userId, request.clientRef());
+            if (lama.isPresent()) {
+                return new HasilBuat(SubscriptionResponse.from(lama.get()), false);
+            }
+        }
+        String clientRef = request.clientRef() != null ? request.clientRef() : UUID.randomUUID().toString();
+        return simpan(userId, clientRef, request);
+    }
+
+    /**
+     * Mengganti isi langganan (B.1.8). Urutan: validasi (400, sama persis dengan POST),
+     * kepemilikan (404), lalu version (409). 404 sebelum 409 supaya version milik orang
+     * lain tidak pernah terungkap.
+     */
+    @Transactional
+    public SubscriptionResponse ubah(long userId, long id, SubscriptionUpdateRequest request) {
+        validasi(request);
+        Subscription langganan = subscriptions.findByIdAndUserId(id, userId)
+            .orElseThrow(SubscriptionNotFoundException::new);
+        return terapkan(langganan, request.version(), request);
+    }
+
+    /**
+     * Cek version, ubah, lalu flush, untuk entity yang sedang dikelola transaksi.
+     * Terpisah (package-private) supaya jalur "PUT lain menang tepat sebelum UPDATE"
+     * bisa dites langsung, sama seperti {@link #simpan}.
+     *
+     * <p><b>Dua lapis optimistic lock.</b> {@code @Version} di Hibernate hanya
+     * membandingkan dengan version entity yang <em>dimuat dari database</em>, bukan version
+     * kiriman klien; tanpa lapis 1, PUT dengan version lama tetap berhasil. Lapis 1
+     * membandingkan version klien dengan version tersimpan. Lapis 2 ({@code @Version},
+     * {@code UPDATE ... WHERE version = ?}) menangkap PUT lain yang menang di antara
+     * SELECT dan UPDATE; keduanya dijawab 409 yang sama.
+     */
+    SubscriptionResponse terapkan(Subscription langganan, long versiKlien, DataLangganan isi) {
+        // Dibandingkan sebagai long primitif: != pada dua objek Long membandingkan
+        // alamat objek, dan Java hanya menyimpan ulang objek Long untuk -128..127, jadi
+        // version 200 akan selalu dianggap berbeda.
+        long versiTersimpan = langganan.getVersion();
+        if (versiKlien != versiTersimpan) {
+            throw new SubscriptionConflictException();
+        }
+        langganan.ubah(isi);
+        try {
+            // Flush di sini, bukan saat commit, supaya penolakan database terjadi di dalam
+            // try dan bisa diterjemahkan. Hibernate menaikkan version dan @PreUpdate mengisi
+            // updatedAt pada entity yang sama, jadi respons sudah berisi nilai barunya.
+            subscriptions.flush();
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // UPDATE ... WHERE version = ? tidak mengenai baris: version sudah dinaikkan
+            // PUT lain, atau barisnya baru saja dihapus.
+            throw new SubscriptionConflictException();
+        } catch (DataIntegrityViolationException e) {
+            throw terjemahkan(e);
+        }
+        return SubscriptionResponse.from(langganan);
+    }
+
+    /**
+     * Hapus permanen (B.1.8). Tidak ada dan milik orang lain → 404 yang sama; karena itu
+     * DELETE kedua kali juga 404 (tidak ada jejak bahwa data itu pernah ada).
+     */
+    @Transactional
+    public void hapus(long userId, long id) {
+        Subscription langganan = subscriptions.findByIdAndUserId(id, userId)
+            .orElseThrow(SubscriptionNotFoundException::new);
+        subscriptions.delete(langganan);
+    }
+
+    /**
+     * Aturan antarkolom dan keberadaan kategori/katalog, sama untuk POST dan PUT. Aturan
+     * satu kolom sudah dicek {@code @Valid} sebelum method Service dipanggil.
+     */
+    private void validasi(DataLangganan request) {
         Map<String, String> errors = SubscriptionRules.periksa(request);
         if (request.categoryId() != null && !categories.existsById(request.categoryId())) {
             errors.putIfAbsent("categoryId", SubscriptionRules.KATEGORI_TIDAK_ADA);
@@ -88,15 +166,6 @@ public class SubscriptionService {
         if (!errors.isEmpty()) {
             throw new FieldValidationException(errors);
         }
-
-        if (request.clientRef() != null) {
-            Optional<Subscription> lama = subscriptions.findByUserIdAndClientRef(userId, request.clientRef());
-            if (lama.isPresent()) {
-                return new HasilBuat(SubscriptionResponse.from(lama.get()), false);
-            }
-        }
-        String clientRef = request.clientRef() != null ? request.clientRef() : UUID.randomUUID().toString();
-        return simpan(userId, clientRef, request);
     }
 
     /**

@@ -7,8 +7,8 @@ import java.util.Set;
 /**
  * Aturan langganan yang melibatkan lebih dari satu kolom (BR-03, BR-04, BR-06, US-12 AC5).
  * Aturan satu kolom (wajib diisi, rentang angka) sudah dijaga anotasi di
- * {@link SubscriptionCreateRequest} dan dicek lebih dulu oleh {@code @Valid}, jadi di sini
- * kolom wajib dijamin tidak null.
+ * {@link SubscriptionCreateRequest} dan {@link SubscriptionUpdateRequest}, dan dicek lebih
+ * dulu oleh {@code @Valid}, jadi di sini kolom wajib dijamin tidak null.
  *
  * <p>Semua pesan validasi langganan dikumpulkan sebagai konstanta di sini supaya anotasi,
  * Service, dan {@link SubscriptionConstraints} (cadangan bila CHECK di tabel yang menolak)
@@ -41,6 +41,8 @@ final class SubscriptionRules {
     static final String KATALOG_TIDAK_ADA = "Layanan katalog tidak ditemukan.";
     static final String CLIENT_REF_FORMAT =
         "clientRef hanya boleh huruf, angka, '-' dan '_', maksimal 64 karakter.";
+    static final String VERSI_WAJIB = "Versi wajib diisi";
+    static final String VERSI_RENTANG = "Versi tidak boleh negatif.";
 
     /** BR-04: sama dengan {@code ReminderPlanner.allowedDays} di aplikasi. */
     private static final Set<Integer> PILIHAN_PENGINGAT = Set.of(1, 3, 7);
@@ -52,7 +54,7 @@ final class SubscriptionRules {
      * Pelanggaran aturan antarkolom, satu pesan per kolom (pelanggaran pertama yang
      * ditemukan). Kosong bila semuanya terpenuhi.
      */
-    static Map<String, String> periksa(SubscriptionCreateRequest r) {
+    static Map<String, String> periksa(DataLangganan r) {
         Map<String, String> errors = new LinkedHashMap<>();
 
         // BR-03: bulan tagihan hanya bermakna untuk YEARLY. Siklus lain ditolak, bukan

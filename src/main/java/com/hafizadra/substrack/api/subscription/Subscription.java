@@ -25,8 +25,8 @@ import jakarta.persistence.Version;
  * tabel dan, mulai B.1.7, di service. Entity ini tidak pernah dikirim sebagai JSON;
  * response memakai {@link SubscriptionResponse}.
  *
- * <p>Objek baru hanya dibuat lewat {@link #baru}, setelah SubscriptionService
- * memeriksa semua aturan.
+ * <p>Objek baru hanya dibuat lewat {@link #baru} dan diubah lewat {@link #ubah}, setelah
+ * SubscriptionService memeriksa semua aturan.
  */
 @Entity
 @Table(name = "subscriptions")
@@ -125,26 +125,36 @@ public class Subscription {
      * tidak memeriksa aturan; bila dipanggil dengan data salah, CHECK di tabel yang
      * menolak. {@code id}, {@code version}, dan waktu diisi JPA saat disimpan.
      */
-    static Subscription baru(long userId, String clientRef, SubscriptionCreateRequest r) {
+    static Subscription baru(long userId, String clientRef, DataLangganan r) {
         Subscription s = new Subscription();
         s.userId = userId;
         s.clientRef = clientRef;
-        s.name = r.name();
-        s.priceIdr = r.priceIdr();
-        s.billingPeriod = r.billingPeriod();
-        s.billingDay = r.billingDay();
-        s.billingMonth = r.billingMonth();
-        s.nextPaymentDate = r.nextPaymentDate();
-        s.status = r.status();
-        s.statusChangedAt = r.statusChangedAt();
-        s.categoryId = r.categoryId();
-        s.catalogServiceId = r.catalogServiceId();
-        s.reminderDaysBefore = r.reminderDaysBefore();
-        s.trialStartDate = r.trialStartDate();
-        s.trialEndDate = r.trialEndDate();
-        s.priceAfterTrialIdr = r.priceAfterTrialIdr();
-        s.converted = Boolean.TRUE.equals(r.isConverted());
+        s.ubah(r);
         return s;
+    }
+
+    /**
+     * Mengganti seluruh isi langganan dengan body PUT yang sudah divalidasi (B.1.8), dan
+     * dipakai juga oleh {@link #baru}. Pemilik, clientRef, version, dan createdAt tidak
+     * disentuh. Bila nilainya sama semua, Hibernate tidak menjalankan UPDATE, sehingga
+     * version dan updatedAt tidak naik.
+     */
+    void ubah(DataLangganan r) {
+        name = r.name();
+        priceIdr = r.priceIdr();
+        billingPeriod = r.billingPeriod();
+        billingDay = r.billingDay();
+        billingMonth = r.billingMonth();
+        nextPaymentDate = r.nextPaymentDate();
+        status = r.status();
+        statusChangedAt = r.statusChangedAt();
+        categoryId = r.categoryId();
+        catalogServiceId = r.catalogServiceId();
+        reminderDaysBefore = r.reminderDaysBefore();
+        trialStartDate = r.trialStartDate();
+        trialEndDate = r.trialEndDate();
+        priceAfterTrialIdr = r.priceAfterTrialIdr();
+        converted = Boolean.TRUE.equals(r.isConverted());
     }
 
     // Sama dengan User: kolom waktu tanpa DEFAULT di tabel, jadi diisi di sini. Instant

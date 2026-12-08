@@ -123,6 +123,29 @@ B.1 (backend). Urutan tugas:
     dijawab sama persis: 404 `SUBSCRIPTION_NOT_FOUND` "Langganan tidak ditemukan."
   - JSON memakai nama kolom Drift (termasuk `isConverted`), kunci null tetap dikirim, dan
     `userId` tidak pernah dikirim. `user_id` dipetakan sebagai angka, bukan relasi.
+- Keputusan B.1.8:
+  - PUT membawa body lengkap (kolom yang tidak dikirim = null) ditambah `version` wajib
+    (≥ 0). `id`, `clientRef`, `userId`, `createdAt`, `updatedAt` di body diabaikan, supaya
+    objek hasil GET bisa dikirim balik apa adanya. Aturan sama persis dengan POST lewat
+    interface `DataLangganan` dan `SubscriptionRules.periksa`; test refleksi memastikan
+    anotasi kedua record request tetap sama.
+  - Dua lapis version. Lapis 1: version kiriman klien dibandingkan dengan version entity
+    yang dimuat, karena `@Version` Hibernate hanya membandingkan dengan nilai dari database
+    dan mengabaikan kiriman klien. Lapis 2: `@Version` (`UPDATE … WHERE version = ?`)
+    menangkap PUT atau DELETE lain di antara SELECT dan UPDATE; service memanggil
+    `flush()` di dalam `try` lalu menerjemahkan `ObjectOptimisticLockingFailureException`.
+    Keduanya → 409 `SUBSCRIPTION_CONFLICT` "Langganan ini sudah diubah sejak terakhir
+    dimuat. Muat ulang lalu coba lagi."
+  - Version dibandingkan sebagai `long` primitif, tidak pernah `!=` pada dua `Long` (cache
+    `Long` hanya −128..127). Ada test dengan version 200.
+  - PUT tanpa perubahan isi → 200, `version` dan `updatedAt` tidak naik (Hibernate tidak
+    menjalankan UPDATE). `version` berarti "data berubah".
+  - Urutan PUT: 401 (token/CurrentUser) → 400 (`@Valid`, aturan, kategori/katalog) → 404
+    (`findByIdAndUserId`) → 409. 404 sebelum 409 supaya version milik orang lain tidak
+    terungkap.
+  - DELETE tanpa `version` (hapus selalu menang), 204 tanpa body. Tidak ada, sudah dihapus,
+    atau milik orang lain → 404 yang sama, termasuk DELETE kedua kali (hapus permanen tanpa
+    jejak). Di B.3, 404 pada DELETE dianggap berhasil oleh aplikasi.
 - `POST /subscriptions` dengan `clientRef` yang sudah ada mengembalikan data lama (aman
   diulang). `PUT` membawa `version`; `version` lama → 409.
 - `clientRef` boleh tidak dikirim (B.1.7): server lalu membuat UUID sendiri sebelum

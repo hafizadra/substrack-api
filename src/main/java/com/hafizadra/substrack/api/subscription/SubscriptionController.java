@@ -6,9 +6,11 @@ import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -70,5 +72,25 @@ public class SubscriptionController {
             .buildAndExpand(hasil.langganan().id())
             .toUri();
         return ResponseEntity.created(lokasi).body(hasil.langganan());
+    }
+
+    @Operation(summary = "Ubah langganan",
+        description = "Body berisi seluruh isi langganan (bukan sebagian) ditambah version dari GET "
+            + "terakhir. Version yang sudah tidak sama dijawab 409 SUBSCRIPTION_CONFLICT. id, "
+            + "clientRef, userId, createdAt, dan updatedAt di body diabaikan. Bila tidak ada yang "
+            + "berubah, version dan updatedAt tetap.")
+    @PutMapping("/{id}")
+    public SubscriptionResponse ubah(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
+            @Valid @RequestBody SubscriptionUpdateRequest request) {
+        return subscriptionService.ubah(currentUser.id(jwt), id, request);
+    }
+
+    @Operation(summary = "Hapus langganan",
+        description = "Hapus permanen, 204 tanpa body. Id yang tidak ada, sudah dihapus, atau milik "
+            + "pengguna lain dijawab 404.")
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> hapus(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
+        subscriptionService.hapus(currentUser.id(jwt), id);
+        return ResponseEntity.noContent().build();
     }
 }

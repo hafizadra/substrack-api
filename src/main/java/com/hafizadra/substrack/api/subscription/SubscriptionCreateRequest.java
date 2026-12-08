@@ -92,7 +92,7 @@ public record SubscriptionCreateRequest(
     Integer priceAfterTrialIdr,
 
     Boolean isConverted
-) {
+) implements DataLangganan {
 
     /**
      * Nama di-trim sebelum validasi, sama seperti CHECK chk_subscriptions_name yang

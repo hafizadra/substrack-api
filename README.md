@@ -205,7 +205,49 @@ curl -i localhost:8080/api/v1/subscriptions -H "Authorization: Bearer $TOKEN" \
     "reminderDaysBefore": 7 }'
 ```
 
-Mengubah dan menghapus langganan ditambahkan di B.1.8.
+### Mengubah langganan (`PUT /api/v1/subscriptions/{id}`)
+
+Body berisi **seluruh** isi langganan (kunci sama dengan POST, tanpa `clientRef`) ditambah
+`version` dari GET terakhir. Kunci yang tidak dikirim dianggap null; tidak ada perubahan
+sebagian. Aturan validasinya sama persis dengan POST (tabel di atas). `id`, `clientRef`,
+`userId`, `createdAt`, dan `updatedAt` di body diabaikan, jadi objek hasil GET boleh dikirim
+balik apa adanya.
+
+| Keadaan | Jawaban |
+|---|---|
+| Berhasil | `200` dengan data baru; `version` naik satu, `updatedAt` baru, `createdAt` tetap |
+| Isi sama persis dengan yang tersimpan | `200`; `version` dan `updatedAt` tidak berubah |
+| `version` tidak sama dengan yang tersimpan (sudah diubah perangkat lain) | `409` `SUBSCRIPTION_CONFLICT` "Langganan ini sudah diubah sejak terakhir dimuat. Muat ulang lalu coba lagi." |
+| `version` tidak dikirim atau negatif | `400` `VALIDATION`, `errors.version` |
+| Id tidak ada atau milik pengguna lain | `404` `SUBSCRIPTION_NOT_FOUND` |
+
+Urutan pemeriksaan: token (401), validasi (400), pemilik (404), lalu `version` (409).
+
+```sh
+# Ubah harga; version harus sama dengan hasil GET terakhir → 200, version menjadi 1
+curl -i -X PUT localhost:8080/api/v1/subscriptions/7 -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+    "name": "Netflix", "priceIdr": 65990, "billingPeriod": "MONTHLY", "billingDay": 12,
+    "nextPaymentDate": "2026-12-12", "status": "ACTIVE", "statusChangedAt": "2026-12-08",
+    "categoryId": 1, "catalogServiceId": 1, "reminderDaysBefore": 3, "version": 0 }'
+
+# Perintah yang sama diulang (version 0 sudah lama) → 409 SUBSCRIPTION_CONFLICT
+# Diulang dengan "version": 1 tanpa mengubah isi → 200, version TETAP 1 (tidak ada perubahan)
+# Diulang dengan "version": 1 dan harga lain → 200, version menjadi 2
+```
+
+### Menghapus langganan (`DELETE /api/v1/subscriptions/{id}`)
+
+Hapus permanen, `204` tanpa body. Tidak membawa `version`. Id yang tidak ada, sudah dihapus,
+atau milik pengguna lain dijawab `404` `SUBSCRIPTION_NOT_FOUND`, termasuk DELETE kedua kali
+untuk id yang sama: tidak ada jejak bahwa data itu pernah ada, dan menjawab 204 untuk id yang
+tidak ada berarti juga menjawab 204 untuk id milik orang lain. Bagi aplikasi, 404 pada DELETE
+berarti datanya memang sudah tidak ada.
+
+```sh
+curl -i -X DELETE localhost:8080/api/v1/subscriptions/7 -H "Authorization: Bearer $TOKEN"   # 204
+curl -i localhost:8080/api/v1/subscriptions/7 -H "Authorization: Bearer $TOKEN"             # 404
+```
 
 ## Struktur
 
@@ -216,7 +258,7 @@ src/main/java/com/hafizadra/substrack/api/
 ├── user/                           # entity User, repository, UserResponse
 ├── category/                       # GET /categories (entity Category, hanya baca)
 ├── catalog/                        # GET /catalog-services (entity CatalogService, filter active)
-├── subscription/                   # GET dan POST /subscriptions, dibatasi pemilik token
+├── subscription/                   # GET, POST, PUT, DELETE /subscriptions, dibatasi pemilik token
 ├── common/                         # format error ProblemDetail (termasuk 500), validasi batas byte
 └── config/                         # aturan akses HTTP, BCrypt, kunci JWT, skema Swagger
 src/main/resources/
@@ -229,7 +271,7 @@ src/test/java/com/hafizadra/substrack/api/
 ├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
 ├── auth/                           # test register, login, dan /auth/me lewat MockMvc
 ├── category/, catalog/             # test isi, urutan, filter active, akses publik, Swagger
-├── subscription/                   # test baca, buat (semua BR), clientRef, jalur cadangan
+├── subscription/                   # test baca, buat, ubah (version/409), hapus, jalur cadangan
 ├── config/                         # unit test panjang kunci JWT
 └── common/                         # unit test handler error dan batas 72 byte
 ```
@@ -251,4 +293,5 @@ Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 | B.1.5 | `GET /categories`, `GET /catalog-services` | Selesai |
 | B.1.6 | `GET /subscriptions`, `GET /subscriptions/{id}`, isolasi pemilik | Selesai |
 | B.1.7 | `POST /subscriptions`: semua validasi, `clientRef` aman diulang | Selesai |
-| B.1.8–B.1.9 | Ubah dan hapus langganan; siap demo | Belum |
+| B.1.8 | `PUT /subscriptions/{id}` dengan `version` (409 bila bentrok), `DELETE /subscriptions/{id}` | Selesai |
+| B.1.9 | Siap demo: README, Swagger, akses dari iPhone | Belum |
