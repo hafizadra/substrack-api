@@ -175,30 +175,44 @@ kode jawaban, dan endpoint dengan body sudah berisi contoh siap kirim (tombol *T
 Akun `demo@substrack.test` dari Swagger tidak dihapus otomatis. Bila ingin bersih:
 `DELETE FROM users WHERE email = 'demo@substrack.test';` di database `substrack`.
 
-## Akses dari iPhone (Wi-Fi yang sama)
+## Akses dari iPhone (lewat hotspot)
 
-Server mendengarkan di semua antarmuka jaringan (`server.address` tidak diatur), jadi HP di
-Wi-Fi yang sama bisa memakai `http://<IP Mac>:8080`. Uji ini hanya memakai Safari; aplikasi
-SubsTrack tidak perlu dipasang.
+Cara utama yang sudah teruji: Mac dan iPhone tersambung ke **hotspot yang sama**, lalu
+Safari iPhone membuka `http://<IP Mac>:8080`. Server mendengarkan di semua antarmuka jaringan
+(`server.address` tidak diatur), jadi tidak ada konfigurasi tambahan di sisi server. Uji ini
+hanya memakai Safari; aplikasi SubsTrack tidak perlu dipasang.
 
-1. **IP Mac.** Di Mac: `ipconfig getifaddr en0` (Wi-Fi), misalnya `192.168.1.5`. Bisa juga
-   dilihat di System Settings → Wi-Fi → Details → IP address.
-2. **Firewall macOS.** Cek: `/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate`.
+Lalu lintas antara Mac dan iPhone di hotspot yang sama tetap di jaringan lokal hotspot itu,
+tidak lewat internet, jadi demo tidak memakai kuota.
+
+1. **Sambungkan Mac dan iPhone ke hotspot yang sama.**
+2. **Cek IP Mac setiap kali sebelum demo.** IP Mac bisa berubah setiap kali tersambung ulang
+   ke hotspot, jadi jangan memakai IP dari sesi sebelumnya:
+
+   ```sh
+   ipconfig getifaddr en0   # bila kosong, antarmuka jaringannya en1:
+   ipconfig getifaddr en1
+   ```
+
+3. **Firewall macOS.** Cek: `/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate`.
    - `disabled`: tidak ada yang perlu diatur.
    - `enabled`: saat server pertama kali jalan macOS bisa bertanya "Allow incoming
      connections" untuk `java`; pilih **Allow**. Bila tidak muncul: System Settings →
      Network → Firewall → Options → `+` → pilih `java` dari
      `$(/usr/libexec/java_home -v 21)/bin`, set *Allow incoming connections*. Pastikan
      *Block all incoming connections* mati.
-3. **Cek dari Mac dulu** lewat IP, bukan `localhost`:
+4. **Cek dari Mac dulu** lewat IP, bukan `localhost` (ganti `en0` dengan `en1` bila perlu):
    `curl http://$(ipconfig getifaddr en0):8080/actuator/health` → `{"status":"UP",...}`.
    Atau jalankan seluruh demo: `./scripts/demo.sh http://$(ipconfig getifaddr en0):8080`.
-4. **Safari iPhone** (Wi-Fi sama dengan Mac): buka `http://<IP Mac>:8080/actuator/health`,
-   harus tampil `{"status":"UP"...}`. Ketik `http://` lengkap supaya Safari tidak mencari di
-   mesin pencari. Swagger juga bisa dibuka di `http://<IP Mac>:8080/swagger-ui.html`.
-5. **Bila tidak terbuka** padahal langkah 3 berhasil: jaringan kampus/umum sering memblokir
-   koneksi antarperangkat (*client isolation*). Nyalakan Personal Hotspot di iPhone,
-   sambungkan Mac ke hotspot itu, ulangi langkah 1 (IP berubah), lalu langkah 4.
+5. **Safari iPhone**: buka `http://<IP Mac>:8080/actuator/health`, harus tampil
+   `{"status":"UP"...}`. Ketik `http://` lengkap supaya Safari tidak mencari di mesin
+   pencari. Swagger juga bisa dibuka di `http://<IP Mac>:8080/swagger-ui.html`.
+6. **Bila tidak terbuka** padahal langkah 4 berhasil: pastikan iPhone benar-benar di hotspot
+   yang sama dengan Mac, lalu ulangi langkah 2 (IP mungkin sudah berubah).
+
+Wi-Fi biasa juga bisa dipakai dengan langkah yang sama, tetapi jaringan kampus atau umum
+sering memblokir koneksi antarperangkat (*client isolation*); karena itu hotspot menjadi cara
+utama.
 
 ## Endpoint auth
 
