@@ -130,15 +130,41 @@ curl -i 'localhost:8080/api/v1/catalog-services?active=abc'
 Keputusan desainnya (urutan, bawaan filter, kenapa token diabaikan) tercatat di
 [AGENTS.md](AGENTS.md) bagian "Keputusan B.1.5".
 
+## Endpoint langganan
+
+Wajib token. Setiap pengguna hanya melihat langganannya sendiri; id pengguna diambil dari
+token, tidak pernah dari request. Langganan milik pengguna lain dijawab sama persis dengan
+langganan yang tidak ada: `404` `SUBSCRIPTION_NOT_FOUND` "Langganan tidak ditemukan."
+Token yang sah tetapi akunnya sudah dihapus dijawab `401` `UNAUTHORIZED`.
+
+```sh
+# Daftar milik pemegang token, urut nextPaymentDate naik lalu id naik; [] bila belum ada
+curl -s localhost:8080/api/v1/subscriptions -H "Authorization: Bearer $TOKEN"
+
+# Satu langganan. Kunci null tetap dikirim; tanggal "YYYY-MM-DD", enum huruf besar:
+# {"id":7,"clientRef":"...","name":"Netflix","priceIdr":54990,"billingPeriod":"MONTHLY",
+#  "billingDay":12,"billingMonth":null,"nextPaymentDate":"2026-12-12","status":"ACTIVE",
+#  "statusChangedAt":"2026-12-08","categoryId":1,"catalogServiceId":1,"reminderDaysBefore":3,
+#  "trialStartDate":null,"trialEndDate":null,"priceAfterTrialIdr":null,"isConverted":false,
+#  "version":0,"createdAt":"2026-12-08T10:00:00Z","updatedAt":"2026-12-08T10:00:00Z"}
+curl -i localhost:8080/api/v1/subscriptions/7 -H "Authorization: Bearer $TOKEN"
+
+# Id bukan angka → 400 VALIDATION, errors.id
+curl -i localhost:8080/api/v1/subscriptions/abc -H "Authorization: Bearer $TOKEN"
+```
+
+Membuat, mengubah, dan menghapus langganan ditambahkan di B.1.7–B.1.8.
+
 ## Struktur
 
 ```text
 src/main/java/com/hafizadra/substrack/api/
 ├── SubstrackApiApplication.java
-├── auth/                           # register, login, GET /auth/me, pembuatan token
+├── auth/                           # register, login, GET /auth/me, token, CurrentUser
 ├── user/                           # entity User, repository, UserResponse
 ├── category/                       # GET /categories (entity Category, hanya baca)
 ├── catalog/                        # GET /catalog-services (entity CatalogService, filter active)
+├── subscription/                   # GET /subscriptions dan /{id}, dibatasi pemilik token
 ├── common/                         # format error ProblemDetail, validasi batas byte
 └── config/                         # aturan akses HTTP, BCrypt, kunci JWT, skema Swagger
 src/main/resources/
@@ -151,6 +177,7 @@ src/test/java/com/hafizadra/substrack/api/
 ├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
 ├── auth/                           # test register, login, dan /auth/me lewat MockMvc
 ├── category/, catalog/             # test isi, urutan, filter active, akses publik, Swagger
+├── subscription/                   # test baca langganan dan isolasi pengguna A/B
 ├── config/                         # unit test panjang kunci JWT
 └── common/validation/              # unit test batas 72 byte
 ```
@@ -159,7 +186,7 @@ File migrasi yang sudah di-commit tidak pernah diubah; perubahan skema selalu le
 `V<n>__*.sql` baru. Flyway memberi peringatan bahwa MySQL 9.5 lebih baru dari versi yang
 sudah diverifikasinya (9.4); peringatan ini diketahui dan tidak mengganggu.
 
-Paket `subscription` ditambahkan di tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
+Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
@@ -170,4 +197,5 @@ Paket `subscription` ditambahkan di tugas berikutnya. Aturan kerja dan keputusan
 | B.1.3 | Daftar akun (register) | Selesai |
 | B.1.4 | Masuk (login), JWT, `GET /auth/me` | Selesai |
 | B.1.5 | `GET /categories`, `GET /catalog-services` | Selesai |
-| B.1.6–B.1.9 | CRUD langganan, siap demo | Belum |
+| B.1.6 | `GET /subscriptions`, `GET /subscriptions/{id}`, isolasi pemilik | Selesai |
+| B.1.7–B.1.9 | Buat, ubah, hapus langganan; siap demo | Belum |

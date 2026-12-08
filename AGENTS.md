@@ -111,6 +111,18 @@ B.1 (backend). Urutan tugas:
     true/false → 400 `VALIDATION` dengan `errors.active`.
   - Kedua entity `@Immutable` (hanya dibaca); `categoryId` dipetakan sebagai angka, bukan
     relasi `@ManyToOne`.
+- Keputusan B.1.6:
+  - Semua endpoint langganan (B.1.6–B.1.8) mengambil id pengguna lewat komponen
+    `auth.CurrentUser`, bukan langsung dari `jwt.getSubject()`. Komponen ini memastikan
+    pengguna masih ada (`existsById`) dan melempar `UnauthorizedException` bila tidak, atau
+    bila `sub` bukan angka. Jadi token akun yang sudah dihapus → 401, bukan daftar kosong,
+    404, atau 500 karena foreign key saat POST. `SecurityConfig` tidak diubah.
+  - Daftar langganan urut `nextPaymentDate` naik lalu `id` naik (sama dengan
+    `LocalSubscriptionRepository` di aplikasi), array biasa tanpa paginasi.
+  - Satu item dicari dengan `findByIdAndUserId` (satu query). Tidak ada dan milik orang lain
+    dijawab sama persis: 404 `SUBSCRIPTION_NOT_FOUND` "Langganan tidak ditemukan."
+  - JSON memakai nama kolom Drift (termasuk `isConverted`), kunci null tetap dikirim, dan
+    `userId` tidak pernah dikirim. `user_id` dipetakan sebagai angka, bukan relasi.
 - `POST /subscriptions` dengan `clientRef` yang sudah ada mengembalikan data lama (aman
   diulang). `PUT` membawa `version`; `version` lama → 409.
 - `clientRef` boleh tidak dikirim (B.1.7): server lalu membuat UUID sendiri sebelum
