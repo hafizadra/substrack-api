@@ -15,9 +15,65 @@ Server hanya dijalankan lokal di MacBook untuk pengembangan dan presentasi, tanp
 - Spring Security + OAuth2 Resource Server (JWT HS256)
 - springdoc-openapi (Swagger UI)
 
-## Persiapan sekali saja
+## Arsitektur
 
-1. Pasang MySQL lewat Homebrew (`brew install mysql`) bila belum ada.
+```text
+ Aplikasi SubsTrack (Flutter)  ·  Swagger UI  ·  curl
+                │  HTTP + JSON, header Authorization: Bearer <JWT>
+                ▼
+ ┌─ Spring Security ───────────────────────────────────────────┐
+ │  periksa token JWT (HS256), alamat publik vs wajib token     │
+ └──────────────────────────────────────────────────────────────┘
+                ▼
+ Controller   terima request, validasi bentuk body (@Valid), bentuk JSON jawaban
+                ▼
+ Service      aturan bisnis (BR-xx), pemilik data, transaksi, version (409)
+                ▼
+ Repository   Spring Data JPA: query ke tabel
+                ▼
+ MySQL        skema lewat Flyway, CHECK dan foreign key sebagai pengaman kedua
+
+ GlobalExceptionHandler: setiap error dari lapis mana pun → ProblemDetail + code + errors
+```
+
+Alurnya satu arah: Controller tidak pernah memanggil Repository langsung, dan aturan bisnis
+hanya ada di Service. Request dan respons memakai `record` Java (DTO) yang terpisah dari
+entity, jadi entity database tidak pernah dikirim apa adanya sebagai JSON. Aturan penting
+ditegakkan dua kali: di Service (pesan bahasa Indonesia yang jelas) dan sebagai CHECK di tabel.
+
+Kode dikelompokkan per fitur, bukan per lapis: `auth`, `user`, `category`, `catalog`,
+`subscription`, ditambah `common` (format error) dan `config` (security, JWT, Swagger). Lihat
+[Struktur](#struktur).
+
+## Daftar endpoint
+
+Semua path API diawali `/api/v1`. "Token" berarti wajib header `Authorization: Bearer
+<accessToken>`; tanpa token yang sah jawabannya `401` `UNAUTHORIZED`.
+
+| Metode | Path | Token | Kode jawaban |
+|---|---|---|---|
+| GET | `/actuator/health` | – | 200 |
+| POST | `/api/v1/auth/register` | – | 201, 400, 409 email sudah digunakan |
+| POST | `/api/v1/auth/login` | – | 200, 400, 401 email atau password salah |
+| GET | `/api/v1/auth/me` | ✓ | 200, 401 |
+| GET | `/api/v1/categories` | – | 200 |
+| GET | `/api/v1/catalog-services?active=` | – | 200, 400 |
+| GET | `/api/v1/subscriptions` | ✓ | 200, 401 |
+| GET | `/api/v1/subscriptions/{id}` | ✓ | 200, 400, 401, 404 |
+| POST | `/api/v1/subscriptions` | ✓ | 201 baru, 200 `clientRef` sudah ada, 400, 401 |
+| PUT | `/api/v1/subscriptions/{id}` | ✓ | 200, 400, 401, 404, 409 `version` lama |
+| DELETE | `/api/v1/subscriptions/{id}` | ✓ | 204, 400, 401, 404 |
+
+Kesalahan tak terduga dijawab `500` `INTERNAL_ERROR` tanpa detail internal. Langganan milik
+pengguna lain selalu dijawab `404`, sama dengan yang tidak ada. Contoh `curl` dan detail
+aturan setiap endpoint ada di bagian [Endpoint auth](#endpoint-auth) dan sesudahnya.
+
+## Menjalankan dari nol
+
+Langkah 1–4 cukup sekali; langkah 5–7 setiap kali bekerja.
+
+1. Pasang MySQL lewat Homebrew (`brew install mysql`) bila belum ada. Java 21 juga harus
+   terpasang (`java -version`); Maven tidak perlu karena ada `./mvnw`.
 2. Nyalakan MySQL, lalu buat database dan pengguna khusus aplikasi. `<password>` sama dengan
    `SUBSTRACK_DB_PASSWORD` di `.env` (langkah 3):
 
@@ -34,8 +90,8 @@ Server hanya dijalankan lokal di MacBook untuk pengembangan dan presentasi, tanp
    GRANT ALL PRIVILEGES ON substrack_test.* TO 'substrack'@'localhost';
    ```
 
-3. Buat `.env` dari contoh, isi password dan JWT secret dengan nilai acak, lalu batasi
-   izinnya:
+3. Buat `.env` dari contoh, isi password dan JWT secret dengan nilai acak (cara membuatnya
+   tertulis di `.env.example`), lalu batasi izinnya:
 
    ```sh
    cp .env.example .env
@@ -43,34 +99,106 @@ Server hanya dijalankan lokal di MacBook untuk pengembangan dan presentasi, tanp
    ```
 
    `.env` tidak pernah di-commit (ada di `.gitignore`). Aplikasi membacanya otomatis, jadi
-   tidak perlu `source .env`.
+   tidak perlu `source .env`. JWT secret kurang dari 32 byte membuat aplikasi menolak start.
+4. Tabel dan data awal (6 kategori, 25 layanan katalog) dibuat otomatis oleh Flyway saat
+   server pertama kali jalan. Tidak ada SQL lain yang perlu dijalankan.
+5. Nyalakan MySQL (wajib sebelum test maupun server; test memakai database
+   `substrack_test`, jadi tanpa MySQL semua test gagal):
 
-## Menjalankan
+   ```sh
+   mysql.server start            # cek: mysqladmin -u root ping → "mysqld is alive"
+   ```
 
-> **MySQL harus dinyalakan dulu** (`mysql.server start`) sebelum `./mvnw test` atau
-> menjalankan server. Test juga membutuhkan database (`substrack_test`), jadi tanpa MySQL
-> semua test gagal saat aplikasi mencoba tersambung.
+6. Jalankan test, lalu server:
+
+   ```sh
+   ./mvnw test                   # semua test, memakai database substrack_test
+   ./mvnw spring-boot:run        # server di http://localhost:8080
+   ```
+
+7. Cek di browser:
+
+   | Alamat | Isi |
+   |---|---|
+   | `http://localhost:8080/actuator/health` | `{"status":"UP"}` bila server dan database siap |
+   | `http://localhost:8080/swagger-ui.html` | Dokumentasi API interaktif (Swagger UI) |
+   | `http://localhost:8080/v3/api-docs` | Spesifikasi OpenAPI (JSON) |
+
+Mematikan: `Ctrl+C` di terminal server, lalu `mysql.server stop`.
+
+## Demo
+
+### Skrip alur penuh (`scripts/demo.sh`)
+
+Dengan server menyala, satu perintah menjalankan alur lengkap dan menandai setiap langkah ✓
+atau ✗ menurut kode HTTP yang diharapkan:
 
 ```sh
-mysql.server start            # cek: mysqladmin -u root ping → "mysqld is alive"
-./mvnw test                   # semua test, memakai database substrack_test
-./mvnw spring-boot:run        # server di http://localhost:8080
+./scripts/demo.sh                              # ke http://localhost:8080
+./scripts/demo.sh --pause                      # berhenti di setiap langkah (Enter = lanjut)
+./scripts/demo.sh http://$(ipconfig getifaddr en0):8080   # lewat IP Mac
 ```
 
-Setelah server jalan:
+| # | Langkah | Diharapkan |
+|---|---|---|
+| 1 | `GET /actuator/health` | 200 |
+| 2 | Register akun demo baru | 201 |
+| 3 | Login, simpan token | 200 |
+| 4 | `GET /categories` (tanpa token) | 200 |
+| 5 | `POST /subscriptions` Netflix | 201, `version` 0 |
+| 6 | `GET /subscriptions/{id}` | 200 |
+| 7 | `PUT` harga baru dengan `version` 0 | 200, `version` 1 |
+| 8 | `PUT` lagi dengan `version` 0 yang sudah lama | 409 `SUBSCRIPTION_CONFLICT` |
+| 9 | `DELETE /subscriptions/{id}` | 204 |
+| 10 | `GET /subscriptions/{id}` | 404 `SUBSCRIPTION_NOT_FOUND` |
 
-| Alamat | Isi |
-|---|---|
-| `http://localhost:8080/actuator/health` | `{"status":"UP"}` bila server dan database siap |
-| `http://localhost:8080/swagger-ui.html` | Dokumentasi API interaktif (Swagger UI) |
-| `http://localhost:8080/v3/api-docs` | Spesifikasi OpenAPI (JSON) |
+Setiap jalan memakai email baru (`demo-<waktu>-<pid>@substrack.test`), jadi skrip bisa
+diulang. Di akhir, termasuk bila skrip berhenti di tengah atau dihentikan `Ctrl+C`, akun demo
+dihapus langsung dari MySQL dengan kredensial dari `.env` (langganannya ikut terhapus karena
+`ON DELETE CASCADE`). Password database dioper lewat `MYSQL_PWD` dan tidak pernah dicetak;
+token hanya ditampilkan 12 karakter pertama. Kode keluar skrip `0` bila semua langkah sesuai.
+Butuh `curl`, `jq` (bawaan macOS), dan `mysql` (Homebrew).
 
-Server mendengarkan di semua antarmuka jaringan, jadi iPhone atau HP Android di Wi-Fi yang
-sama bisa memakai `http://<IP MacBook>:8080`. Cek dari Safari HP:
-`http://<IP MacBook>:8080/actuator/health`. IP MacBook: `ipconfig getifaddr en0`. Saat
-pertama kali, macOS bisa menanyakan izin firewall untuk Java; pilih Allow.
+### Lewat Swagger UI
 
-Mematikan MySQL setelah selesai: `mysql.server stop`.
+Buka `http://localhost:8080/swagger-ui.html`. Setiap endpoint punya ringkasan dan daftar
+kode jawaban, dan endpoint dengan body sudah berisi contoh siap kirim (tombol *Try it out*):
+
+1. **Auth → register**, *Execute* (contoh `demo@substrack.test`; kedua kali dijawab 409).
+2. **Auth → login**, *Execute*, salin `accessToken`.
+3. Tombol **Authorize**, tempel token **tanpa** kata `Bearer`.
+4. **Langganan → POST**: pilih contoh `bulanan`, `trial`, atau `tahunan` dari menu *Examples*.
+5. **Langganan → PUT**: isi `id` dari langkah 4; contoh `ubahHarga` membawa `version` 0.
+   Jalankan dua kali: yang kedua dijawab 409.
+6. **Langganan → DELETE**, lalu **GET** id yang sama → 404.
+
+Akun `demo@substrack.test` dari Swagger tidak dihapus otomatis. Bila ingin bersih:
+`DELETE FROM users WHERE email = 'demo@substrack.test';` di database `substrack`.
+
+## Akses dari iPhone (Wi-Fi yang sama)
+
+Server mendengarkan di semua antarmuka jaringan (`server.address` tidak diatur), jadi HP di
+Wi-Fi yang sama bisa memakai `http://<IP Mac>:8080`. Uji ini hanya memakai Safari; aplikasi
+SubsTrack tidak perlu dipasang.
+
+1. **IP Mac.** Di Mac: `ipconfig getifaddr en0` (Wi-Fi), misalnya `192.168.1.5`. Bisa juga
+   dilihat di System Settings → Wi-Fi → Details → IP address.
+2. **Firewall macOS.** Cek: `/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate`.
+   - `disabled`: tidak ada yang perlu diatur.
+   - `enabled`: saat server pertama kali jalan macOS bisa bertanya "Allow incoming
+     connections" untuk `java`; pilih **Allow**. Bila tidak muncul: System Settings →
+     Network → Firewall → Options → `+` → pilih `java` dari
+     `$(/usr/libexec/java_home -v 21)/bin`, set *Allow incoming connections*. Pastikan
+     *Block all incoming connections* mati.
+3. **Cek dari Mac dulu** lewat IP, bukan `localhost`:
+   `curl http://$(ipconfig getifaddr en0):8080/actuator/health` → `{"status":"UP",...}`.
+   Atau jalankan seluruh demo: `./scripts/demo.sh http://$(ipconfig getifaddr en0):8080`.
+4. **Safari iPhone** (Wi-Fi sama dengan Mac): buka `http://<IP Mac>:8080/actuator/health`,
+   harus tampil `{"status":"UP"...}`. Ketik `http://` lengkap supaya Safari tidak mencari di
+   mesin pencari. Swagger juga bisa dibuka di `http://<IP Mac>:8080/swagger-ui.html`.
+5. **Bila tidak terbuka** padahal langkah 3 berhasil: jaringan kampus/umum sering memblokir
+   koneksi antarperangkat (*client isolation*). Nyalakan Personal Hotspot di iPhone,
+   sambungkan Mac ke hotspot itu, ulangi langkah 1 (IP berubah), lalu langkah 4.
 
 ## Endpoint auth
 
@@ -249,6 +377,30 @@ curl -i -X DELETE localhost:8080/api/v1/subscriptions/7 -H "Authorization: Beare
 curl -i localhost:8080/api/v1/subscriptions/7 -H "Authorization: Bearer $TOKEN"             # 404
 ```
 
+## Perbedaan dengan proposal AFL 1
+
+Proposal AFL 1 merancang delapan tabel, sama dengan desain database proyek Software
+Engineering. Implementasi Tahap 2 mengikuti aplikasi yang sudah berjalan offline-first (skema
+Drift), sehingga beberapa tabel digabung, ditambah, atau ditunda:
+
+| Tabel di proposal | Status di implementasi | Alasan |
+|---|---|---|
+| `users` | Ada | Akun dan login (US-01) |
+| `categories` | Ada | Data referensi; ID sama dengan seed aplikasi |
+| `subscriptions` | Ada | Inti aplikasi |
+| `free_trials` | Digabung ke `subscriptions` (kolom `trial_start_date`, `trial_end_date`, `price_after_trial_idr`, `is_converted`) | Hubungannya satu-satu dengan langganan, dan sama dengan skema Drift di aplikasi |
+| `catalog_services` | Tambahan (tidak ada di daftar proposal) | Dibutuhkan pemilih layanan US-03 |
+| `reminders`, `notifications` | Tidak dibuat | Pengingat dijadwalkan di HP dengan flutter_local_notifications, sesuai proposal itu sendiri; MVP tidak membutuhkan server push |
+| `payment_methods` | Ditunda ke Rilis 3 | US-10 |
+| `activity_logs` | Ditunda ke Rilis 3 | US-16 |
+
+Proposal juga menempatkan normalisasi biaya, perubahan status TRIAL → ACTIVE, dan pencatatan
+log aktivitas di Service backend. Saat ini normalisasi biaya dan perubahan TRIAL → ACTIVE
+dihitung di aplikasi, karena data offline-first dan harus benar walaupun server mati; hasilnya
+disinkronkan ke server (B.3). Endpoint admin yang dibatasi peran `ADMIN` untuk katalog dan
+kategori (US-14, US-15) ditunda ke Rilis 2; kolom `role` di `users` dan klaim `role` di JWT
+sudah disiapkan untuk itu.
+
 ## Struktur
 
 ```text
@@ -260,19 +412,21 @@ src/main/java/com/hafizadra/substrack/api/
 ├── catalog/                        # GET /catalog-services (entity CatalogService, filter active)
 ├── subscription/                   # GET, POST, PUT, DELETE /subscriptions, dibatasi pemilik token
 ├── common/                         # format error ProblemDetail (termasuk 500), validasi batas byte
-└── config/                         # aturan akses HTTP, BCrypt, kunci JWT, skema Swagger
+└── config/                         # aturan akses HTTP, BCrypt, kunci JWT, judul dan skema Swagger
 src/main/resources/
 ├── application.yml                 # konfigurasi umum, JSON ketat; rahasia dari .env
 ├── application-test.yml            # profil test: database substrack_test
 └── db/migration/
     ├── V1__init.sql                # tabel users, categories, catalog_services, subscriptions
     └── V2__seed.sql                # 6 kategori + 25 layanan katalog (sama dengan seed aplikasi)
+scripts/
+└── demo.sh                         # demo alur penuh dengan curl, menghapus akun demonya sendiri
 src/test/java/com/hafizadra/substrack/api/
 ├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
 ├── auth/                           # test register, login, dan /auth/me lewat MockMvc
 ├── category/, catalog/             # test isi, urutan, filter active, akses publik, Swagger
 ├── subscription/                   # test baca, buat, ubah (version/409), hapus, jalur cadangan
-├── config/                         # unit test panjang kunci JWT
+├── config/                         # unit test panjang kunci JWT; Swagger: judul, ringkasan, contoh body
 └── common/                         # unit test handler error dan batas 72 byte
 ```
 
@@ -294,4 +448,4 @@ Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 | B.1.6 | `GET /subscriptions`, `GET /subscriptions/{id}`, isolasi pemilik | Selesai |
 | B.1.7 | `POST /subscriptions`: semua validasi, `clientRef` aman diulang | Selesai |
 | B.1.8 | `PUT /subscriptions/{id}` dengan `version` (409 bila bentrok), `DELETE /subscriptions/{id}` | Selesai |
-| B.1.9 | Siap demo: README, Swagger, akses dari iPhone | Belum |
+| B.1.9 | Siap demo: README, skrip demo, contoh di Swagger, akses dari iPhone | Selesai |

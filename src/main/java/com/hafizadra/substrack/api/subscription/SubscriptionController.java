@@ -20,7 +20,10 @@ import com.hafizadra.substrack.api.auth.CurrentUser;
 import com.hafizadra.substrack.api.config.OpenApiConfig;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /**
@@ -30,6 +33,7 @@ import jakarta.validation.Valid;
 @RestController
 @RequestMapping("/api/v1/subscriptions")
 @SecurityRequirement(name = OpenApiConfig.BEARER)
+@Tag(name = "Langganan", description = "Langganan milik pemegang token (wajib Authorize)")
 public class SubscriptionController {
 
     private final CurrentUser currentUser;
@@ -40,12 +44,19 @@ public class SubscriptionController {
         this.subscriptionService = subscriptionService;
     }
 
+    @Operation(summary = "Daftar langganan saya",
+        description = "Urut nextPaymentDate naik lalu id naik; [] bila belum ada. "
+            + "Jawaban: 200, 401 UNAUTHORIZED.")
     @GetMapping
     public List<SubscriptionResponse> daftar(@AuthenticationPrincipal Jwt jwt) {
         return subscriptionService.daftar(currentUser.id(jwt));
     }
 
     /** Id yang bukan angka dijawab 400 oleh GlobalExceptionHandler. */
+    @Operation(summary = "Satu langganan",
+        description = "Id yang tidak ada dan milik pengguna lain dijawab sama. "
+            + "Jawaban: 200, 400 VALIDATION (id bukan angka), 401 UNAUTHORIZED, "
+            + "404 SUBSCRIPTION_NOT_FOUND.")
     @GetMapping("/{id}")
     public SubscriptionResponse satu(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         return subscriptionService.satu(currentUser.id(jwt), id);
@@ -58,7 +69,18 @@ public class SubscriptionController {
     @Operation(summary = "Buat langganan",
         description = "Aman diulang dengan clientRef: clientRef yang sudah ada dijawab 200 dengan data "
             + "yang tersimpan (isi body diabaikan, tidak ada yang diubah). Tanpa clientRef, server "
-            + "membuat UUID dan setiap permintaan membuat langganan baru.")
+            + "membuat UUID dan setiap permintaan membuat langganan baru. "
+            + "Jawaban: 201 (baru, header Location), 200 (clientRef sudah ada), "
+            + "400 VALIDATION, 401 UNAUTHORIZED.",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = "application/json", examples = {
+                @ExampleObject(name = "bulanan", summary = "ACTIVE bulanan (Netflix)",
+                    value = SubscriptionExamples.BULANAN),
+                @ExampleObject(name = "trial", summary = "Free trial (BR-06, Spotify)",
+                    value = SubscriptionExamples.TRIAL),
+                @ExampleObject(name = "tahunan", summary = "Tahunan dengan billingMonth (BR-03, Google One)",
+                    value = SubscriptionExamples.TAHUNAN)
+            })))
     @PostMapping
     public ResponseEntity<SubscriptionResponse> buat(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody SubscriptionCreateRequest request) {
@@ -78,7 +100,13 @@ public class SubscriptionController {
         description = "Body berisi seluruh isi langganan (bukan sebagian) ditambah version dari GET "
             + "terakhir. Version yang sudah tidak sama dijawab 409 SUBSCRIPTION_CONFLICT. id, "
             + "clientRef, userId, createdAt, dan updatedAt di body diabaikan. Bila tidak ada yang "
-            + "berubah, version dan updatedAt tetap.")
+            + "berubah, version dan updatedAt tetap. "
+            + "Jawaban: 200, 400 VALIDATION, 401 UNAUTHORIZED, 404 SUBSCRIPTION_NOT_FOUND, "
+            + "409 SUBSCRIPTION_CONFLICT.",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = "application/json", examples =
+                @ExampleObject(name = "ubahHarga", summary = "Harga Netflix naik (version dari GET terakhir)",
+                    value = SubscriptionExamples.UBAH))))
     @PutMapping("/{id}")
     public SubscriptionResponse ubah(@AuthenticationPrincipal Jwt jwt, @PathVariable long id,
             @Valid @RequestBody SubscriptionUpdateRequest request) {
@@ -87,7 +115,8 @@ public class SubscriptionController {
 
     @Operation(summary = "Hapus langganan",
         description = "Hapus permanen, 204 tanpa body. Id yang tidak ada, sudah dihapus, atau milik "
-            + "pengguna lain dijawab 404.")
+            + "pengguna lain dijawab 404. "
+            + "Jawaban: 204, 400 VALIDATION, 401 UNAUTHORIZED, 404 SUBSCRIPTION_NOT_FOUND.")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> hapus(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         subscriptionService.hapus(currentUser.id(jwt), id);
