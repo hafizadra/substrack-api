@@ -24,6 +24,16 @@ spring:
           time_zone: UTC
   flyway:
     locations: classpath:db/migration
+  # Body JSON dibaca ketat (B.1.7). Tanpa ini Jackson memotong 54990.5 menjadi 54990,
+  # mengubah teks "54990" menjadi angka, dan menerima "2026-12-12T00:00:00Z" sebagai
+  # tanggal. Uang harus integer rupiah dan tanggal harus "YYYY-MM-DD", jadi semuanya
+  # ditolak 400 VALIDATION dengan nama kolomnya.
+  jackson:
+    default-leniency: false
+    deserialization:
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
 
 management:
   endpoints:

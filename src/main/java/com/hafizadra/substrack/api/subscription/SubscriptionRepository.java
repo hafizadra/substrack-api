@@ -19,4 +19,10 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
      * keduanya, jadi "tidak ada" dan "milik orang lain" tidak bisa dibedakan.
      */
     Optional<Subscription> findByIdAndUserId(Long id, Long userId);
+
+    /**
+     * Langganan pengguna ini dengan clientRef tertentu, untuk POST yang diulang (B.1.7).
+     * Dilayani uk_subscriptions_user_client_ref.
+     */
+    Optional<Subscription> findByUserIdAndClientRef(Long userId, String clientRef);
 }

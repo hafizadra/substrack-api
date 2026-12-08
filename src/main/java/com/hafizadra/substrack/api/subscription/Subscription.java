@@ -2,6 +2,7 @@ package com.hafizadra.substrack.api.subscription;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -13,6 +14,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
@@ -22,8 +25,8 @@ import jakarta.persistence.Version;
  * tabel dan, mulai B.1.7, di service. Entity ini tidak pernah dikirim sebagai JSON;
  * response memakai {@link SubscriptionResponse}.
  *
- * <p>B.1.6 hanya membaca, jadi belum ada cara membuat atau mengubah objek ini dari
- * kode aplikasi; factory dan pengisian waktu ditambahkan di B.1.7.
+ * <p>Objek baru hanya dibuat lewat {@link #baru}, setelah SubscriptionService
+ * memeriksa semua aturan.
  */
 @Entity
 @Table(name = "subscriptions")
@@ -115,6 +118,47 @@ public class Subscription {
 
     /** Wajib ada untuk JPA. */
     protected Subscription() {
+    }
+
+    /**
+     * Langganan baru dari body POST yang sudah divalidasi (B.1.7). Factory ini sendiri
+     * tidak memeriksa aturan; bila dipanggil dengan data salah, CHECK di tabel yang
+     * menolak. {@code id}, {@code version}, dan waktu diisi JPA saat disimpan.
+     */
+    static Subscription baru(long userId, String clientRef, SubscriptionCreateRequest r) {
+        Subscription s = new Subscription();
+        s.userId = userId;
+        s.clientRef = clientRef;
+        s.name = r.name();
+        s.priceIdr = r.priceIdr();
+        s.billingPeriod = r.billingPeriod();
+        s.billingDay = r.billingDay();
+        s.billingMonth = r.billingMonth();
+        s.nextPaymentDate = r.nextPaymentDate();
+        s.status = r.status();
+        s.statusChangedAt = r.statusChangedAt();
+        s.categoryId = r.categoryId();
+        s.catalogServiceId = r.catalogServiceId();
+        s.reminderDaysBefore = r.reminderDaysBefore();
+        s.trialStartDate = r.trialStartDate();
+        s.trialEndDate = r.trialEndDate();
+        s.priceAfterTrialIdr = r.priceAfterTrialIdr();
+        s.converted = Boolean.TRUE.equals(r.isConverted());
+        return s;
+    }
+
+    // Sama dengan User: kolom waktu tanpa DEFAULT di tabel, jadi diisi di sini. Instant
+    // selalu UTC, dipotong ke milidetik karena DATETIME(3) membulatkan sisa digitnya.
+    @PrePersist
+    void sebelumDisimpanPertamaKali() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        createdAt = now;
+        updatedAt = now;
+    }
+
+    @PreUpdate
+    void sebelumDiubah() {
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
     public Long getId() {

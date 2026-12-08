@@ -153,7 +153,59 @@ curl -i localhost:8080/api/v1/subscriptions/7 -H "Authorization: Bearer $TOKEN"
 curl -i localhost:8080/api/v1/subscriptions/abc -H "Authorization: Bearer $TOKEN"
 ```
 
-Membuat, mengubah, dan menghapus langganan ditambahkan di B.1.7–B.1.8.
+### Membuat langganan (`POST /api/v1/subscriptions`)
+
+Body memakai kunci yang sama dengan respons, tanpa `id`, `version`, `createdAt`, `updatedAt`
+(milik server) dan tanpa `userId` (selalu dari token; bila dikirim, diabaikan). Wajib:
+`name`, `priceIdr`, `billingPeriod`, `billingDay`, `nextPaymentDate`, `status`,
+`statusChangedAt`. Kolom lain boleh null. Uang harus bilangan bulat JSON (`54990`; bukan
+`54990.5` atau `"54990"`), tanggal `"YYYY-MM-DD"`, enum huruf besar.
+
+| Aturan | Kolom yang ditandai |
+|---|---|
+| BR-08: biaya dan harga setelah trial 1–100.000.000 | `priceIdr`, `priceAfterTrialIdr` |
+| BR-03: `billingDay` 1–31; `billingMonth` wajib untuk YEARLY dan dilarang untuk siklus lain | `billingDay`, `billingMonth` |
+| BR-04: pengingat 1, 3, 7, atau null (mati); 7 ditolak untuk WEEKLY | `reminderDaysBefore` |
+| BR-06: TRIAL wajib `trialStartDate`, `trialEndDate`, `priceAfterTrialIdr`, dan `priceIdr` = `priceAfterTrialIdr` | kolom yang kurang / `priceIdr` |
+| US-12 AC5: `trialEndDate` ≥ `trialStartDate` (boleh sama) | `trialEndDate` |
+| `categoryId`, `catalogServiceId` harus ada (katalog nonaktif boleh) | kolom itu |
+
+Pelanggaran dijawab `400` `VALIDATION` dengan `errors.<kolom>` berbahasa Indonesia. Rentang
+tanggal BR-13 tidak dicek server karena bergantung pada "hari ini" di HP.
+
+**`clientRef` aman diulang.** Bila `clientRef` dikirim dan sudah pernah dipakai pengguna ini,
+server tidak menyimpan apa pun dan menjawab `200` dengan data yang tersimpan, **walaupun isi
+body berbeda** (body baru diabaikan; perubahan dikirim lewat PUT). Bila tidak dikirim, server
+membuat UUID, sehingga setiap POST seperti itu membuat langganan baru. Format `clientRef`:
+huruf, angka, `-`, `_`, maksimal 64 karakter.
+
+```sh
+# Baru → 201 Created, header Location: http://localhost:8080/api/v1/subscriptions/<id>
+curl -i localhost:8080/api/v1/subscriptions -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+    "clientRef": "demo-netflix-1", "name": "Netflix", "priceIdr": 54990,
+    "billingPeriod": "MONTHLY", "billingDay": 12, "nextPaymentDate": "2026-12-12",
+    "status": "ACTIVE", "statusChangedAt": "2026-12-08",
+    "categoryId": 1, "catalogServiceId": 1, "reminderDaysBefore": 3 }'
+
+# Perintah yang sama diulang → 200 OK, id sama, tidak ada baris baru
+
+# Free trial (BR-06): priceIdr sama dengan priceAfterTrialIdr
+curl -i localhost:8080/api/v1/subscriptions -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+    "name": "Spotify", "priceIdr": 59990, "billingPeriod": "MONTHLY", "billingDay": 31,
+    "nextPaymentDate": "2026-12-31", "status": "TRIAL", "statusChangedAt": "2026-12-08",
+    "trialStartDate": "2026-12-01", "trialEndDate": "2026-12-31", "priceAfterTrialIdr": 59990 }'
+
+# Mingguan dengan pengingat 7 hari → 400, errors.reminderDaysBefore (BR-04)
+curl -i localhost:8080/api/v1/subscriptions -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{
+    "name": "Koran", "priceIdr": 10000, "billingPeriod": "WEEKLY", "billingDay": 5,
+    "nextPaymentDate": "2026-12-12", "status": "ACTIVE", "statusChangedAt": "2026-12-08",
+    "reminderDaysBefore": 7 }'
+```
+
+Mengubah dan menghapus langganan ditambahkan di B.1.8.
 
 ## Struktur
 
@@ -164,11 +216,11 @@ src/main/java/com/hafizadra/substrack/api/
 ├── user/                           # entity User, repository, UserResponse
 ├── category/                       # GET /categories (entity Category, hanya baca)
 ├── catalog/                        # GET /catalog-services (entity CatalogService, filter active)
-├── subscription/                   # GET /subscriptions dan /{id}, dibatasi pemilik token
-├── common/                         # format error ProblemDetail, validasi batas byte
+├── subscription/                   # GET dan POST /subscriptions, dibatasi pemilik token
+├── common/                         # format error ProblemDetail (termasuk 500), validasi batas byte
 └── config/                         # aturan akses HTTP, BCrypt, kunci JWT, skema Swagger
 src/main/resources/
-├── application.yml                 # konfigurasi umum; rahasia dari .env
+├── application.yml                 # konfigurasi umum, JSON ketat; rahasia dari .env
 ├── application-test.yml            # profil test: database substrack_test
 └── db/migration/
     ├── V1__init.sql                # tabel users, categories, catalog_services, subscriptions
@@ -177,9 +229,9 @@ src/test/java/com/hafizadra/substrack/api/
 ├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
 ├── auth/                           # test register, login, dan /auth/me lewat MockMvc
 ├── category/, catalog/             # test isi, urutan, filter active, akses publik, Swagger
-├── subscription/                   # test baca langganan dan isolasi pengguna A/B
+├── subscription/                   # test baca, buat (semua BR), clientRef, jalur cadangan
 ├── config/                         # unit test panjang kunci JWT
-└── common/validation/              # unit test batas 72 byte
+└── common/                         # unit test handler error dan batas 72 byte
 ```
 
 File migrasi yang sudah di-commit tidak pernah diubah; perubahan skema selalu lewat file
@@ -198,4 +250,5 @@ Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 | B.1.4 | Masuk (login), JWT, `GET /auth/me` | Selesai |
 | B.1.5 | `GET /categories`, `GET /catalog-services` | Selesai |
 | B.1.6 | `GET /subscriptions`, `GET /subscriptions/{id}`, isolasi pemilik | Selesai |
-| B.1.7–B.1.9 | Buat, ubah, hapus langganan; siap demo | Belum |
+| B.1.7 | `POST /subscriptions`: semua validasi, `clientRef` aman diulang | Selesai |
+| B.1.8–B.1.9 | Ubah dan hapus langganan; siap demo | Belum |
