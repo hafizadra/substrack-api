@@ -77,7 +77,10 @@ Mematikan MySQL setelah selesai: `mysql.server stop`.
 ```text
 src/main/java/com/hafizadra/substrack/api/
 ├── SubstrackApiApplication.java
-└── config/SecurityConfig.java      # aturan akses HTTP
+├── auth/                           # register (B.1.3); login dan JWT menyusul (B.1.4)
+├── user/                           # entity User, repository, UserResponse
+├── common/                         # format error ProblemDetail, validasi batas byte
+└── config/SecurityConfig.java      # aturan akses HTTP, BCrypt
 src/main/resources/
 ├── application.yml                 # konfigurasi umum; rahasia dari .env
 ├── application-test.yml            # profil test: database substrack_test
@@ -85,15 +88,16 @@ src/main/resources/
     ├── V1__init.sql                # tabel users, categories, catalog_services, subscriptions
     └── V2__seed.sql                # 6 kategori + 25 layanan katalog (sama dengan seed aplikasi)
 src/test/java/com/hafizadra/substrack/api/
-└── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
+├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
+├── auth/                           # test register lewat MockMvc
+└── common/validation/              # unit test batas 72 byte
 ```
 
 File migrasi yang sudah di-commit tidak pernah diubah; perubahan skema selalu lewat file
 `V<n>__*.sql` baru. Flyway memberi peringatan bahwa MySQL 9.5 lebih baru dari versi yang
 sudah diverifikasinya (9.4); peringatan ini diketahui dan tidak mengganggu.
 
-Paket per fitur (`auth`, `user`, `subscription`, `category`, `catalog`) ditambahkan di
-tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
+Paket `subscription`, `category`, dan `catalog` ditambahkan di tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
@@ -101,5 +105,6 @@ tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md
 |---|---|---|
 | B.1.1 | Kerangka proyek, MySQL lokal, health check, Swagger | Selesai |
 | B.1.2 | Skema MySQL (Flyway) dan data awal kategori/katalog | Selesai |
-| B.1.3 | Daftar akun (register) | Berikutnya |
-| B.1.4–B.1.9 | Masuk (JWT), kategori, katalog, CRUD langganan, siap demo | Belum |
+| B.1.3 | Daftar akun (register) | Selesai |
+| B.1.4 | Masuk (login), JWT, `GET /auth/me` | Berikutnya |
+| B.1.5–B.1.9 | Kategori, katalog, CRUD langganan, siap demo | Belum |
