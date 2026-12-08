@@ -74,7 +74,8 @@ Mematikan MySQL setelah selesai: `mysql.server stop`.
 
 ## Endpoint auth
 
-Semua alamat API diawali `/api/v1`. Selain register, login, health check, dan Swagger, setiap
+Semua alamat API diawali `/api/v1`. Selain register, login, daftar kategori dan katalog, health
+check, dan Swagger, setiap
 permintaan wajib membawa header `Authorization: Bearer <accessToken>`. Tanpa token yang sah
 jawabannya `401` dengan `code: "UNAUTHORIZED"`. Token berlaku 7 hari dan tidak ada refresh
 token; setelah kedaluwarsa, aplikasi login ulang.
@@ -104,6 +105,31 @@ Login yang gagal, baik karena email tidak terdaftar maupun password salah, selal
 Di Swagger UI, tombol **Authorize** menerima `accessToken` (tanpa kata `Bearer`) dan
 memakainya untuk endpoint bergembok, misalnya `/auth/me`.
 
+## Endpoint kategori dan katalog
+
+Data referensi untuk aplikasi, publik tanpa token (hanya GET). Header `Authorization` di kedua
+alamat ini diabaikan, jadi token lama atau rusak yang masih terkirim tidak membuatnya gagal.
+Di Swagger UI keduanya tidak bergembok. Respons berupa array JSON, urut `id` naik, dan ID-nya
+sama dengan seed di aplikasi.
+
+```sh
+# 6 kategori: [{"id":1,"name":"Hiburan","icon":"movie","color":"#E11D48"}, ...]
+curl -s localhost:8080/api/v1/categories
+
+# Katalog layanan: bawaan hanya yang aktif (25 layanan seed)
+# [{"id":1,"name":"Netflix","categoryId":1,"logoAsset":null,"cancellationUrl":null,"isActive":true}, ...]
+curl -s localhost:8080/api/v1/catalog-services
+
+# Hanya layanan yang dinonaktifkan (US-14); seed tidak punya, jadi []
+curl -s 'localhost:8080/api/v1/catalog-services?active=false'
+
+# Nilai selain true/false → 400 VALIDATION, errors.active
+curl -i 'localhost:8080/api/v1/catalog-services?active=abc'
+```
+
+Keputusan desainnya (urutan, bawaan filter, kenapa token diabaikan) tercatat di
+[AGENTS.md](AGENTS.md) bagian "Keputusan B.1.5".
+
 ## Struktur
 
 ```text
@@ -111,6 +137,8 @@ src/main/java/com/hafizadra/substrack/api/
 ├── SubstrackApiApplication.java
 ├── auth/                           # register, login, GET /auth/me, pembuatan token
 ├── user/                           # entity User, repository, UserResponse
+├── category/                       # GET /categories (entity Category, hanya baca)
+├── catalog/                        # GET /catalog-services (entity CatalogService, filter active)
 ├── common/                         # format error ProblemDetail, validasi batas byte
 └── config/                         # aturan akses HTTP, BCrypt, kunci JWT, skema Swagger
 src/main/resources/
@@ -122,6 +150,7 @@ src/main/resources/
 src/test/java/com/hafizadra/substrack/api/
 ├── schema/                         # test CHECK, FK, UNIQUE, zona waktu, dan seed
 ├── auth/                           # test register, login, dan /auth/me lewat MockMvc
+├── category/, catalog/             # test isi, urutan, filter active, akses publik, Swagger
 ├── config/                         # unit test panjang kunci JWT
 └── common/validation/              # unit test batas 72 byte
 ```
@@ -130,7 +159,7 @@ File migrasi yang sudah di-commit tidak pernah diubah; perubahan skema selalu le
 `V<n>__*.sql` baru. Flyway memberi peringatan bahwa MySQL 9.5 lebih baru dari versi yang
 sudah diverifikasinya (9.4); peringatan ini diketahui dan tidak mengganggu.
 
-Paket `subscription`, `category`, dan `catalog` ditambahkan di tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
+Paket `subscription` ditambahkan di tugas berikutnya. Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 
 ## Status
 
@@ -140,4 +169,5 @@ Paket `subscription`, `category`, dan `catalog` ditambahkan di tugas berikutnya.
 | B.1.2 | Skema MySQL (Flyway) dan data awal kategori/katalog | Selesai |
 | B.1.3 | Daftar akun (register) | Selesai |
 | B.1.4 | Masuk (login), JWT, `GET /auth/me` | Selesai |
-| B.1.5–B.1.9 | Kategori, katalog, CRUD langganan, siap demo | Belum |
+| B.1.5 | `GET /categories`, `GET /catalog-services` | Selesai |
+| B.1.6–B.1.9 | CRUD langganan, siap demo | Belum |

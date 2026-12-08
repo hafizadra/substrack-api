@@ -99,6 +99,18 @@ B.1 (backend). Urutan tugas:
     sana lewat `HandlerExceptionResolver`. Jangan menulis JSON 401 di tempat lain.
   - Kunci JWT = byte UTF-8 `SUBSTRACK_JWT_SECRET` apa adanya, minimal 32 byte; lebih pendek
     → aplikasi gagal start.
+- Keputusan B.1.5:
+  - `GET /categories` dan `GET /catalog-services` publik hanya untuk GET; metode lain ke
+    alamat itu tetap wajib token. Header `Authorization` diabaikan di kedua GET itu (sama
+    seperti register/login), jadi token rusak atau kedaluwarsa tidak membuatnya 401.
+  - Respons berupa array JSON biasa tanpa paginasi, urut `id` naik (sama dengan
+    `LocalCategoryRepository` di aplikasi; urutan seed katalog sudah per kategori).
+  - Katalog memakai kunci `isActive` (sama dengan kolom Drift); kolom null tetap dikirim.
+  - Filter `?active=`: bawaan `true` (hanya aktif, untuk pemilih layanan US-03), `false` =
+    hanya nonaktif. Belum ada opsi "semua"; ditambah di B.3 bila dibutuhkan. Nilai selain
+    true/false → 400 `VALIDATION` dengan `errors.active`.
+  - Kedua entity `@Immutable` (hanya dibaca); `categoryId` dipetakan sebagai angka, bukan
+    relasi `@ManyToOne`.
 - `POST /subscriptions` dengan `clientRef` yang sudah ada mengembalikan data lama (aman
   diulang). `PUT` membawa `version`; `version` lama → 409.
 - `clientRef` boleh tidak dikirim (B.1.7): server lalu membuat UUID sendiri sebelum

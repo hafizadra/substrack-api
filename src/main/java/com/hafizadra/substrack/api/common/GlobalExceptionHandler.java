@@ -15,6 +15,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -50,6 +51,23 @@ public class GlobalExceptionHandler {
     ResponseEntity<ProblemDetail> bodyTidakTerbaca(HttpMessageNotReadableException e, HttpServletRequest request) {
         return ResponseEntity.of(problem(request, HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST",
             "Format permintaan tidak valid", "Body harus berupa JSON yang valid.")).build();
+    }
+
+    /**
+     * Parameter URL yang tipenya salah, misalnya {@code ?active=abc}. Tanpa handler ini
+     * Spring meneruskannya ke /error, yang wajib token, sehingga klien bisa menerima
+     * 401 padahal kesalahannya di parameter. Nilai yang ditolak tidak ikut dikirim.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ProblemDetail> tipeParameterSalah(MethodArgumentTypeMismatchException e,
+            HttpServletRequest request) {
+        String pesan = (e.getRequiredType() == boolean.class || e.getRequiredType() == Boolean.class)
+            ? "Nilai harus true atau false."
+            : "Format nilai tidak valid.";
+        ProblemDetail problem = problem(request, HttpStatus.BAD_REQUEST, "VALIDATION",
+            "Data tidak valid", "Periksa kembali isian yang ditandai.");
+        problem.setProperty("errors", Map.of(e.getName(), pesan));
+        return ResponseEntity.of(problem).build();
     }
 
     /**
