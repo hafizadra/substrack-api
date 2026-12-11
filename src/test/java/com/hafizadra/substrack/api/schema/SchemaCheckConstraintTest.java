@@ -84,6 +84,60 @@ class SchemaCheckConstraintTest {
         ditolak("users", row, "chk_users_role");
     }
 
+    // ---------- users.display_name (US-17, V3) ----------
+
+    private Map<String, Object> penggunaDenganNama(String nama) {
+        Map<String, Object> row = SchemaRows.user("nama@contoh.com");
+        row.put("display_name", nama);
+        return row;
+    }
+
+    /** Kosong, hanya spasi, dan spasi di tepi ditolak (collation NO PAD membedakan 'Budi '). */
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", " Budi", "Budi ", "  Budi  "})
+    void namaTampilanKosongAtauBerspasiTepiDitolak(String nama) {
+        ditolak("users", penggunaDenganNama(nama), "chk_users_display_name");
+    }
+
+    /**
+     * 51 karakter sudah ditolak oleh panjang kolom VARCHAR(50) (strict mode: "Data too long
+     * for column 'display_name'") sebelum CHECK dievaluasi. Batas atas di CHECK menjadi
+     * pengaman cadangan bila kolom kelak diperlebar tanpa mengubah CHECK.
+     */
+    @Test
+    void namaTampilan51KarakterDitolak() {
+        ditolak("users", penggunaDenganNama("a".repeat(51)), "display_name");
+    }
+
+    @Test
+    void namaTampilanNullDiterima() {
+        diterima("users", penggunaDenganNama(null));
+    }
+
+    /** Batas 1 dan 50 karakter termasuk; apostrof, titik, dan emoji boleh (P2). */
+    @ParameterizedTest
+    @ValueSource(strings = {"B", "Hafiz Adra", "M. Hafiz", "Ma'ruf", "Budi 😀"})
+    void namaTampilanSahDiterima(String nama) {
+        diterima("users", penggunaDenganNama(nama));
+    }
+
+    @Test
+    void namaTampilan50KarakterDiterima() {
+        diterima("users", penggunaDenganNama("a".repeat(50)));
+    }
+
+    /**
+     * V3 tidak mengisi kolom baru: baris yang dibuat tanpa menyebutnya (seperti semua baris
+     * sebelum V3, termasuk akun demo) berisi NULL di keduanya (risiko R1).
+     */
+    @Test
+    void kolomProfilBawaannyaNull() {
+        Map<String, Object> kolom = jdbc.queryForMap(
+            "SELECT display_name, password_changed_at FROM users WHERE id = :id", Map.of("id", userId));
+        assertThat(kolom.get("display_name")).isNull();
+        assertThat(kolom.get("password_changed_at")).isNull();
+    }
+
     // ---------- categories ----------
 
     @Test

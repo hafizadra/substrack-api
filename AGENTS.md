@@ -32,13 +32,13 @@ B.1 (backend). Urutan tugas:
 | B.1.8 | Langganan: ubah (dengan `version`) dan hapus |
 | B.1.9 | Siap demo: README endpoint + contoh `curl`, Swagger, akses dari iPhone lewat IP Mac |
 
-Berikutnya P.1 (US-17 Profil), **direncanakan, belum dikerjakan**. Keputusan dan kontrak ada
-di repo aplikasi (`docs/architecture.md` 7.5, `docs/roadmap.md` P.1); ringkasan di README
-bagian "Rencana P.1".
+Berikutnya P.1 (US-17 Profil): P.1.1 **selesai** (11 Des 2026), P.1.2 belum dikerjakan.
+Keputusan dan kontrak ada di repo aplikasi (`docs/architecture.md` 7.5, `docs/roadmap.md`
+P.1); ringkasan di README bagian "P.1: profil".
 
 | Tugas | Isi |
 |---|---|
-| P.1.1 | Migrasi V3 (`display_name`, `password_changed_at`, CHECK), `UserResponse.displayName`, `CurrentUser` menolak `iat < password_changed_at`, `GET /auth/me` lewat `CurrentUser`. Wajib `mysqldump` database `substrack` ke `~/Documents/project/_review/substrack_sebelum_v3.sql` sebelum backend V3 pertama kali dijalankan pada database itu |
+| P.1.1 (selesai) | Migrasi V3 (`display_name`, `password_changed_at`, CHECK), `UserResponse.displayName`, `CurrentUser` menolak `iat < password_changed_at`, `GET /auth/me` lewat `CurrentUser`. Wajib `mysqldump` database `substrack` ke `~/Documents/project/_review/substrack_sebelum_v3.sql` sebelum backend V3 pertama kali dijalankan pada database itu |
 | P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` + test + Swagger + README |
 
 ## Teknologi (sudah final)
@@ -160,6 +160,35 @@ bagian "Rencana P.1".
 - `clientRef` boleh tidak dikirim (B.1.7): server lalu membuat UUID sendiri sebelum
   menyimpan, karena kolom `client_ref` NOT NULL. Ini supaya demo lewat Swagger/curl tidak
   perlu mengetik UUID. Idempotensi hanya berlaku bila `clientRef` dikirim klien.
+- Keputusan P.1.1 (US-17; architecture 7.5.1 dan 7.5.4 repo aplikasi):
+  - V3 menambah `users.display_name` dan `users.password_changed_at`, keduanya nullable dan
+    **tidak diisi untuk baris lama**. `password_changed_at` NULL = password belum pernah
+    diganti = semua token akun itu tetap sah (melindungi akun demo). Jangan pernah mengisi
+    kolom ini untuk baris lama.
+  - `UserResponse` membawa `displayName` (kunci tetap dikirim walau null) di register,
+    `login.user`, dan `GET /auth/me`. `passwordChangedAt` tidak pernah dikirim.
+  - `CurrentUser` menolak token bila `password_changed_at` tidak null dan
+    `iat < password_changed_at` yang **dipotong ke detik** (K1, karena `iat` berketelitian
+    detik). Token baru dari ganti password (P.1.2) harus memakai `iat` = waktu penggantian.
+    Batasan: token lain yang terbit di detik yang sama tepat sebelum penggantian masih lolos.
+  - K2: password pernah diganti dan token tanpa `iat` → 401. **Batasan yang diketahui:** bila
+    token tidak punya `iat` tetapi punya `exp`, Spring Security (`MappedJwtClaimSetConverter`)
+    mengisi `iat = exp − 1 detik`, jadi token itu lolos; K2 hanya berlaku untuk token tanpa
+    `iat` dan tanpa `exp`. Token seperti itu hanya bisa dibuat bila kunci JWT bocor, dan
+    pemegang kunci bisa memalsukan `iat` apa pun juga. `JwtConfig` sengaja tidak diubah.
+  - `CurrentUser` membaca database lewat `UserRepository.findStatusPasswordById` (JPQL yang
+    hanya memilih `passwordChangedAt`, hasil record `user.StatusPassword`), **bukan
+    `findById`**. `findById` bisa mengembalikan entity dari cache persistence context
+    walaupun barisnya sudah dihapus atau diubah lewat SQL di transaksi yang sama; query
+    kolom selalu membaca database, sama seperti `existsById` di B.1.6.
+  - `GET /auth/me` mengambil id lewat `CurrentUser`, jadi satu aturan berlaku untuk semua
+    endpoint bertoken. Token sah ber-`sub` bukan angka di `/auth/me` kini 401, bukan 500.
+  - Cadangan database `substrack` sebelum migrasi: `mysqldump --no-tablespaces
+    --set-gtid-purged=OFF substrack` dengan pengguna `substrack` dan password lewat
+    `MYSQL_PWD`, saat backend mati. `--single-transaction` tidak bisa dipakai karena pengguna
+    `substrack` tidak punya hak FLUSH (dipakai table lock bawaan). Tanpa
+    `--set-gtid-purged=OFF` file memuat `GTID_PURGED` yang membuat pemulihan oleh pengguna
+    `substrack` gagal. File cadangan berizin 600 dan disimpan di luar repo.
 
 ## Rahasia
 

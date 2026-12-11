@@ -109,11 +109,12 @@ class SeedDataTest {
         assertThat(id).isGreaterThan(6);
     }
 
+    /** P.1.1: V3__profil.sql ditambahkan; daftar tetap diperiksa persis, berurutan. */
     @Test
-    void migrasiV1DanV2TercatatSukses() {
+    void migrasiV1SampaiV3TercatatSukses() {
         List<String> versions = jdbc.queryForList(
             "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank",
             Map.of(), String.class);
-        assertThat(versions).containsExactly("1", "2");
+        assertThat(versions).containsExactly("1", "2", "3");
     }
 }

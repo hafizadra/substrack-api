@@ -37,9 +37,11 @@ public class AuthController {
         }""";
 
     private final AuthService authService;
+    private final CurrentUser currentUser;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, CurrentUser currentUser) {
         this.authService = authService;
+        this.currentUser = currentUser;
     }
 
     /**
@@ -73,13 +75,15 @@ public class AuthController {
 
     /**
      * Profil pemilik token. Saat method ini dipanggil, token sudah diperiksa oleh
-     * Spring Security; {@code jwt} berisi klaim yang sudah terbukti sah.
+     * Spring Security; {@code jwt} berisi klaim yang sudah terbukti sah. Sejak P.1.1
+     * id diambil lewat {@link CurrentUser}, supaya token yang dicabut setelah ganti
+     * password (US-17 AC3) ditolak di sini juga.
      */
     @Operation(summary = "Profil pemilik token",
-        description = "Jawaban: 200, 401 UNAUTHORIZED.")
+        description = "displayName bernilai null bila belum diisi. Jawaban: 200, 401 UNAUTHORIZED.")
     @GetMapping("/me")
     @SecurityRequirement(name = OpenApiConfig.BEARER)
     public UserResponse me(@AuthenticationPrincipal Jwt jwt) {
-        return authService.profil(Long.parseLong(jwt.getSubject()));
+        return authService.profil(currentUser.id(jwt));
     }
 }

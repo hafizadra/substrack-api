@@ -234,7 +234,8 @@ TOKEN=$(curl -s -X POST localhost:8080/api/v1/auth/login \
   -d '{"email":"budi@mail.com","password":"rahasia123"}' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])')
 
-# Profil pemilik token
+# Profil pemilik token. displayName null bila belum diisi (US-17):
+# {"id":7,"email":"budi@mail.com","displayName":null,"role":"USER","createdAt":"..."}
 curl -i localhost:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN"
 
 # Token salah → 401 UNAUTHORIZED
@@ -432,7 +433,8 @@ src/main/resources/
 ├── application-test.yml            # profil test: database substrack_test
 └── db/migration/
     ├── V1__init.sql                # tabel users, categories, catalog_services, subscriptions
-    └── V2__seed.sql                # 6 kategori + 25 layanan katalog (sama dengan seed aplikasi)
+    ├── V2__seed.sql                # 6 kategori + 25 layanan katalog (sama dengan seed aplikasi)
+    └── V3__profil.sql              # users.display_name, users.password_changed_at (US-17, P.1.1)
 scripts/
 └── demo.sh                         # demo alur penuh dengan curl, menghapus akun demonya sendiri
 src/test/java/com/hafizadra/substrack/api/
@@ -463,16 +465,16 @@ Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 | B.1.7 | `POST /subscriptions`: semua validasi, `clientRef` aman diulang | Selesai |
 | B.1.8 | `PUT /subscriptions/{id}` dengan `version` (409 bila bentrok), `DELETE /subscriptions/{id}` | Selesai |
 | B.1.9 | Siap demo: README, skrip demo, contoh di Swagger, akses dari iPhone | Selesai |
-| P.1.1 | Migrasi V3 (`display_name`, `password_changed_at`), `displayName` di respons, token dicabut setelah ganti password | Direncanakan |
+| P.1.1 | Migrasi V3 (`display_name`, `password_changed_at`), `displayName` di respons, token dicabut setelah ganti password | Selesai |
 | P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` | Direncanakan |
 
-### Rencana P.1: profil (US-17), belum dikerjakan
+### P.1: profil (US-17)
 
-Bagian ini rencana, bukan perilaku server sekarang. Endpoint di bawah belum ada dan belum
-masuk [Daftar endpoint](#daftar-endpoint). Sumber kebenaran: repo aplikasi,
+P.1.1 sudah berjalan (V3, `displayName` di respons, pencabutan token). Tiga endpoint P.1.2 di
+bawah masih rencana: belum ada dan belum masuk [Daftar endpoint](#daftar-endpoint). Sumber kebenaran: repo aplikasi,
 `docs/architecture.md` 7.5 dan `docs/requirements.md` US-17 (PR-1 … PR-9).
 
-**P.1.1 — migrasi `V3__profil.sql`** (nama file final ditentukan saat dikerjakan):
+**P.1.1 — migrasi `V3__profil.sql`** (selesai 11 Des 2026):
 
 ```sql
 ALTER TABLE users
@@ -488,12 +490,14 @@ ALTER TABLE users
   password belum pernah diganti, jadi token yang sudah ada tetap sah.
 - `UserResponse` mendapat `displayName` (bisa `null`) di jawaban register, login, dan
   `GET /auth/me`.
-- `CurrentUser` memakai `findById` dan menolak token dengan `iat < password_changed_at` → 401
-  `UNAUTHORIZED`. `GET /auth/me` ikut lewat `CurrentUser`. `SecurityConfig` tidak berubah.
-- **Wajib sebelum backend V3 pertama kali dijalankan pada database `substrack`:**
-  `mysqldump substrack > ~/Documents/project/_review/substrack_sebelum_v3.sql` (di luar
-  repo), lalu pastikan file tidak kosong dan memuat akun demo (`grep -c`). Database
-  `substrack_test` tidak memerlukannya.
+- `CurrentUser` membaca `password_changed_at` lewat query kolom (`findStatusPasswordById`) dan
+  menolak token dengan `iat` lebih awal dari nilai itu (dipotong ke detik) → 401
+  `UNAUTHORIZED`. `GET /auth/me` ikut lewat `CurrentUser`. `SecurityConfig` dan `JwtConfig`
+  tidak berubah. Rincian dan batasannya di [AGENTS.md](AGENTS.md) bagian "Keputusan P.1.1".
+- Sebelum V3 pertama kali dijalankan pada database `substrack`, database itu dicadangkan
+  ke `~/Documents/project/_review/substrack_sebelum_v3.sql` (di luar repo) dengan
+  `mysqldump --no-tablespaces --set-gtid-purged=OFF substrack`. Database `substrack_test`
+  tidak memerlukannya.
 
 **P.1.2 — tiga endpoint** (semua wajib token):
 

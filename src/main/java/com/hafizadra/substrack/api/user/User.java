@@ -18,7 +18,8 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 /**
- * Akun pengguna (US-01), dipetakan ke tabel {@code users} dari V1__init.sql.
+ * Akun pengguna (US-01), dipetakan ke tabel {@code users} dari V1__init.sql
+ * dan V3__profil.sql (nama tampilan, waktu ganti password; US-17).
  * Entity ini tidak pernah dikirim sebagai JSON; response memakai {@link UserResponse}.
  */
 @Entity
@@ -33,8 +34,19 @@ public class User {
     @Column(nullable = false, length = 254)
     private String email;
 
+    /** Nama tampilan (US-17, V3). Null = belum diisi. Diubah lewat PATCH /auth/me di P.1.2. */
+    @Column(name = "display_name", length = 50)
+    private String displayName;
+
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
+
+    /**
+     * Waktu password terakhir diganti (US-17, V3). Token dengan iat lebih awal ditolak
+     * oleh CurrentUser. Null = belum pernah diganti, jadi semua token akun lama tetap sah.
+     */
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
 
     // Hibernate memetakan enum STRING di MySQL sebagai kolom ENUM(...), sedangkan
     // skema kita memakai VARCHAR + CHECK. Tanpa baris ini ddl-auto=validate gagal.
@@ -88,8 +100,16 @@ public class User {
         return email;
     }
 
+    public String getDisplayName() {
+        return displayName;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public Instant getPasswordChangedAt() {
+        return passwordChangedAt;
     }
 
     public Role getRole() {
