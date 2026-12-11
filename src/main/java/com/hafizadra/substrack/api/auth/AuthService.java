@@ -16,8 +16,11 @@ import com.hafizadra.substrack.api.user.UserResponse;
 @Service
 public class AuthService {
 
-    /** BCrypt hanya membaca 72 byte pertama; yang lebih panjang tidak pernah bisa didaftarkan. */
-    private static final int BCRYPT_MAX_BYTES = 72;
+    /**
+     * BCrypt hanya membaca 72 byte pertama; yang lebih panjang tidak pernah bisa didaftarkan.
+     * Package-private supaya ProfileService (P.1.2) memakai batas yang sama.
+     */
+    static final int BCRYPT_MAX_BYTES = 72;
 
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
@@ -54,7 +57,7 @@ public class AuthService {
         } catch (DataIntegrityViolationException e) {
             // Dua request bersamaan bisa sama-sama lolos existsByEmail; yang kalah
             // ditolak uk_users_email. Pelanggaran constraint lain tetap dilempar.
-            if (melanggarEmailUnik(e)) {
+            if (EmailUnik.dilanggar(e)) {
                 throw new EmailTakenException();
             }
             throw e;
@@ -92,10 +95,5 @@ public class AuthService {
         return users.findById(userId)
             .map(UserResponse::from)
             .orElseThrow(UnauthorizedException::new);
-    }
-
-    private static boolean melanggarEmailUnik(DataIntegrityViolationException e) {
-        String message = e.getMostSpecificCause().getMessage();
-        return message != null && message.contains("uk_users_email");
     }
 }

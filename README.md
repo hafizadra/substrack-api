@@ -56,6 +56,9 @@ Semua path API diawali `/api/v1`. "Token" berarti wajib header `Authorization: B
 | POST | `/api/v1/auth/register` | – | 201, 400, 409 email sudah digunakan |
 | POST | `/api/v1/auth/login` | – | 200, 400, 401 email atau password salah |
 | GET | `/api/v1/auth/me` | ✓ | 200, 401 |
+| PATCH | `/api/v1/auth/me` | ✓ | 200, 400, 401 |
+| PUT | `/api/v1/auth/me/email` | ✓ | 200, 400 (termasuk password saat ini salah), 401, 409 email sudah digunakan |
+| PUT | `/api/v1/auth/me/password` | ✓ | 200 token baru, 400 (termasuk password saat ini salah), 401 |
 | GET | `/api/v1/categories` | – | 200 |
 | GET | `/api/v1/catalog-services?active=` | – | 200, 400 |
 | GET | `/api/v1/subscriptions` | ✓ | 200, 401 |
@@ -466,12 +469,12 @@ Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 | B.1.8 | `PUT /subscriptions/{id}` dengan `version` (409 bila bentrok), `DELETE /subscriptions/{id}` | Selesai |
 | B.1.9 | Siap demo: README, skrip demo, contoh di Swagger, akses dari iPhone | Selesai |
 | P.1.1 | Migrasi V3 (`display_name`, `password_changed_at`), `displayName` di respons, token dicabut setelah ganti password | Selesai |
-| P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` | Direncanakan |
+| P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` | Selesai |
 
 ### P.1: profil (US-17)
 
-P.1.1 sudah berjalan (V3, `displayName` di respons, pencabutan token). Tiga endpoint P.1.2 di
-bawah masih rencana: belum ada dan belum masuk [Daftar endpoint](#daftar-endpoint). Sumber kebenaran: repo aplikasi,
+P.1.1 (V3, `displayName` di respons, pencabutan token) dan P.1.2 (tiga endpoint profil) sudah
+berjalan dan masuk [Daftar endpoint](#daftar-endpoint). Sumber kebenaran: repo aplikasi,
 `docs/architecture.md` 7.5 dan `docs/requirements.md` US-17 (PR-1 … PR-9).
 
 **P.1.1 — migrasi `V3__profil.sql`** (selesai 11 Des 2026):
@@ -499,7 +502,7 @@ ALTER TABLE users
   `mysqldump --no-tablespaces --set-gtid-purged=OFF substrack`. Database `substrack_test`
   tidak memerlukannya.
 
-**P.1.2 — tiga endpoint** (semua wajib token):
+**P.1.2 — tiga endpoint** (selesai 11 Des 2026; semua wajib token):
 
 | Metode | Path | Body | Kode jawaban |
 |---|---|---|---|
@@ -507,7 +510,10 @@ ALTER TABLE users
 | PUT | `/api/v1/auth/me/email` | `{email, currentPassword}` | 200 `UserResponse`, 400 (`errors.email`, `errors.currentPassword`), 401, 409 `EMAIL_TAKEN` |
 | PUT | `/api/v1/auth/me/password` | `{currentPassword, newPassword}` | 200 `LoginResponse` (token baru), 400 (`errors.currentPassword`, `errors.newPassword`), 401 |
 
-- Nama: di-trim, kosong = dihapus (`null`), maks 50 karakter, tanpa baris baru.
+- Nama: di-trim, kosong = dihapus (`null`), maks 50 karakter (unit UTF-16, sama dengan
+  `String.length` Dart), tanpa baris baru, karakter kontrol, atau pemisah baris Unicode
+  (U+2028/U+2029) → "Nama tidak boleh berisi baris baru". Body `{}` (kunci `displayName`
+  tidak dikirim) sama dengan `null`: nama dihapus. Tidak memerlukan password.
 - Password saat ini salah → 400 `VALIDATION` `errors.currentPassword` "Password saat ini
   salah" (bukan 401), diperiksa sebelum email unik.
 - Email dinormalisasi seperti register; email sama dengan email sekarang → 200 tanpa
@@ -515,3 +521,25 @@ ALTER TABLE users
 - Password baru: aturan sama dengan register; sama dengan password lama → 400
   `errors.newPassword`. Ganti password mengisi `password_changed_at` (dipotong ke detik) dan
   menjawab token baru dengan `iat` yang sama, jadi token lain milik akun itu ditolak.
+- Urutan pemeriksaan: 401 (token, lewat `CurrentUser`) → 400 bentuk (`@Valid`) → 400 password
+  saat ini → aturan bisnis. Password salah **dan** email dipakai sekaligus → 400, bukan 409.
+
+```sh
+# Nama tampilan; {"displayName":null} atau {} menghapusnya
+curl -i -X PATCH localhost:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"displayName":"Budi Santoso"}'
+
+# Ganti email (wajib password saat ini). Token tetap berlaku.
+curl -i -X PUT localhost:8080/api/v1/auth/me/email -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"budi.baru@mail.com","currentPassword":"rahasia123"}'
+
+# Ganti password: jawabannya token baru; $TOKEN lama sejak ini 401 UNAUTHORIZED
+TOKEN=$(curl -s -X PUT localhost:8080/api/v1/auth/me/password -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"currentPassword":"rahasia123","newPassword":"rahasia456"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["accessToken"])')
+```
+
+Di Swagger UI, setelah ganti password salin `accessToken` baru ke tombol **Authorize**; token
+lama langsung ditolak.

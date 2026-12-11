@@ -4,7 +4,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -22,7 +24,7 @@ import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@Tag(name = "Auth", description = "Daftar, masuk, dan profil pemilik token")
+@Tag(name = "Auth", description = "Daftar, masuk, dan profil pemilik token (US-01, US-17)")
 public class AuthController {
 
     /**
@@ -36,11 +38,39 @@ public class AuthController {
           "password": "rahasia123"
         }""";
 
+    /**
+     * Contoh profil (US-17) untuk akun contoh di atas, berurutan: ubah nama, ubah email,
+     * lalu ganti password dengan password akun contoh.
+     */
+    private static final String CONTOH_NAMA = """
+        {
+          "displayName": "Budi Santoso"
+        }""";
+
+    private static final String CONTOH_HAPUS_NAMA = """
+        {
+          "displayName": null
+        }""";
+
+    private static final String CONTOH_EMAIL = """
+        {
+          "email": "baru@substrack.test",
+          "currentPassword": "rahasia123"
+        }""";
+
+    private static final String CONTOH_PASSWORD = """
+        {
+          "currentPassword": "rahasia123",
+          "newPassword": "rahasia456"
+        }""";
+
     private final AuthService authService;
+    private final ProfileService profileService;
     private final CurrentUser currentUser;
 
-    public AuthController(AuthService authService, CurrentUser currentUser) {
+    public AuthController(AuthService authService, ProfileService profileService, CurrentUser currentUser) {
         this.authService = authService;
+        this.profileService = profileService;
         this.currentUser = currentUser;
     }
 
@@ -85,5 +115,58 @@ public class AuthController {
     @SecurityRequirement(name = OpenApiConfig.BEARER)
     public UserResponse me(@AuthenticationPrincipal Jwt jwt) {
         return authService.profil(currentUser.id(jwt));
+    }
+
+    /** US-17 PR-2: ubah atau hapus nama tampilan. Tidak memerlukan password. */
+    @Operation(summary = "Ubah nama tampilan (US-17)",
+        description = "Spasi di tepi dibuang. Teks kosong, null, atau kunci displayName yang tidak "
+            + "dikirim ({}) berarti nama dihapus. Maksimal 50 karakter, tanpa baris baru. "
+            + "Jawaban: 200 profil, 400 VALIDATION (errors.displayName), 401 UNAUTHORIZED.",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = "application/json",
+                examples = {
+                    @ExampleObject(name = "ubahNama", value = CONTOH_NAMA),
+                    @ExampleObject(name = "hapusNama", value = CONTOH_HAPUS_NAMA)
+                })))
+    @PatchMapping("/me")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    public UserResponse ubahNama(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody UpdateDisplayNameRequest request) {
+        return profileService.ubahNamaTampilan(currentUser.id(jwt), request);
+    }
+
+    /** US-17 PR-3, PR-4, PR-5: ganti email. Token yang ada tetap berlaku. */
+    @Operation(summary = "Ganti email (US-17)",
+        description = "Wajib password saat ini. Email dinormalisasi seperti register; email yang sama "
+            + "dengan email sekarang dijawab 200 tanpa perubahan. Token tidak berubah. "
+            + "Jawaban: 200 profil, 400 VALIDATION (errors.email, errors.currentPassword "
+            + "\"Password saat ini salah\"), 401 UNAUTHORIZED, 409 EMAIL_TAKEN.",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = "application/json",
+                examples = @ExampleObject(name = "gantiEmail", value = CONTOH_EMAIL))))
+    @PutMapping("/me/email")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    public UserResponse ubahEmail(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ChangeEmailRequest request) {
+        return profileService.ubahEmail(currentUser.id(jwt), request);
+    }
+
+    /**
+     * US-17 PR-6, PR-7: ganti password. Jawabannya token baru; semua token lain milik
+     * akun ini (termasuk yang sedang dipakai) ditolak setelahnya.
+     */
+    @Operation(summary = "Ganti password (US-17)",
+        description = "Wajib password saat ini. Password baru mengikuti aturan register (8–64 karakter, "
+            + "paling banyak 72 byte) dan harus berbeda dari password saat ini. Jawabannya token baru: "
+            + "salin accessToken ke tombol Authorize, karena token lama langsung ditolak 401. "
+            + "Jawaban: 200 token baru, 400 VALIDATION (errors.currentPassword, errors.newPassword), "
+            + "401 UNAUTHORIZED.",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = "application/json",
+                examples = @ExampleObject(name = "gantiPassword", value = CONTOH_PASSWORD))))
+    @PutMapping("/me/password")
+    @SecurityRequirement(name = OpenApiConfig.BEARER)
+    public LoginResponse gantiPassword(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody ChangePasswordRequest request) {
+        return profileService.gantiPassword(currentUser.id(jwt), request);
     }
 }

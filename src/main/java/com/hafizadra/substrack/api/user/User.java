@@ -34,7 +34,7 @@ public class User {
     @Column(nullable = false, length = 254)
     private String email;
 
-    /** Nama tampilan (US-17, V3). Null = belum diisi. Diubah lewat PATCH /auth/me di P.1.2. */
+    /** Nama tampilan (US-17, V3). Null = belum diisi. Diubah lewat PATCH /auth/me (P.1.2). */
     @Column(name = "display_name", length = 50)
     private String displayName;
 
@@ -90,6 +90,26 @@ public class User {
     @PreUpdate
     void sebelumDiubah() {
         updatedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    /** PATCH /auth/me (US-17 PR-2). Null = nama dihapus; sudah di-trim oleh request. */
+    public void ubahNamaTampilan(String displayName) {
+        this.displayName = displayName;
+    }
+
+    /** PUT /auth/me/email (US-17 PR-5). Email sudah dinormalisasi dan diperiksa unik. */
+    public void ubahEmail(String email) {
+        this.email = email;
+    }
+
+    /**
+     * PUT /auth/me/password (US-17 PR-6, PR-7). Hash dan waktu selalu diganti bersama:
+     * token dengan iat sebelum {@code waktu} ditolak CurrentUser. {@code waktu} sudah
+     * dipotong ke detik, sama dengan iat token baru.
+     */
+    public void gantiPassword(String passwordHash, Instant waktu) {
+        this.passwordHash = passwordHash;
+        this.passwordChangedAt = waktu;
     }
 
     public Long getId() {

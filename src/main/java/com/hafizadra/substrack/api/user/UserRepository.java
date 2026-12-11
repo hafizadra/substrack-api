@@ -11,6 +11,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** Email dibandingkan persis; pemanggil wajib mengirim email yang sudah dinormalisasi. */
     boolean existsByEmail(String email);
 
+    /**
+     * Ganti email (US-17, P.1.2): apakah email dipakai akun <em>lain</em>. existsByEmail
+     * akan menemukan diri sendiri bila email tidak berubah (risiko R3).
+     */
+    boolean existsByEmailAndIdNot(String email, Long id);
+
     /** Dipakai login; email harus sudah dinormalisasi seperti di atas. */
     Optional<User> findByEmail(String email);
 

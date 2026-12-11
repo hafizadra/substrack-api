@@ -32,14 +32,14 @@ B.1 (backend). Urutan tugas:
 | B.1.8 | Langganan: ubah (dengan `version`) dan hapus |
 | B.1.9 | Siap demo: README endpoint + contoh `curl`, Swagger, akses dari iPhone lewat IP Mac |
 
-Berikutnya P.1 (US-17 Profil): P.1.1 **selesai** (11 Des 2026), P.1.2 belum dikerjakan.
+P.1 (US-17 Profil): P.1.1 dan P.1.2 **selesai** (11 Des 2026).
 Keputusan dan kontrak ada di repo aplikasi (`docs/architecture.md` 7.5, `docs/roadmap.md`
 P.1); ringkasan di README bagian "P.1: profil".
 
 | Tugas | Isi |
 |---|---|
 | P.1.1 (selesai) | Migrasi V3 (`display_name`, `password_changed_at`, CHECK), `UserResponse.displayName`, `CurrentUser` menolak `iat < password_changed_at`, `GET /auth/me` lewat `CurrentUser`. Wajib `mysqldump` database `substrack` ke `~/Documents/project/_review/substrack_sebelum_v3.sql` sebelum backend V3 pertama kali dijalankan pada database itu |
-| P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` + test + Swagger + README |
+| P.1.2 (selesai) | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` + test + Swagger + README |
 
 ## Teknologi (sudah final)
 
@@ -189,6 +189,37 @@ P.1); ringkasan di README bagian "P.1: profil".
     `substrack` tidak punya hak FLUSH (dipakai table lock bawaan). Tanpa
     `--set-gtid-purged=OFF` file memuat `GTID_PURGED` yang membuat pemulihan oleh pengguna
     `substrack` gagal. File cadangan berizin 600 dan disimpan di luar repo.
+
+- Keputusan P.1.2 (US-17; architecture 7.5.2–7.5.4 repo aplikasi):
+  - Ketiga endpoint ada di `AuthController` (path `/auth/me`), logikanya di `ProfileService`.
+    Pengenal pelanggaran `uk_users_email` dipindah ke helper `auth.EmailUnik`, dipakai register
+    dan ganti email.
+  - Urutan: `CurrentUser` (401) → `@Valid` (400) → password saat ini → aturan bisnis. Password
+    salah dijawab 400 `VALIDATION` `errors.currentPassword` "Password saat ini salah", bukan
+    401. `currentPassword` > 72 byte langsung dianggap salah tanpa BCrypt.
+  - Nama: compact constructor `trim()`, kosong → `null`; `@Size(max = 50)` (unit UTF-16) dan
+    `@Pattern("[^\\p{Cc}\\p{Zl}\\p{Zp}]*")`. `trim()` Java juga membuang karakter kontrol
+    di tepi, jadi yang ditolak hanya yang di tengah. Body `{}` = `null` = nama dihapus
+    (record tidak bisa membedakan kunci yang tidak dikirim dari null).
+  - Email: aturan dan normalisasi sama persis dengan `RegisterRequest`; password baru sama
+    persis dengan `RegisterRequest.password`. Keduanya dijaga test refleksi
+    `ProfileRequestTest`. Email sama dengan sekarang → 200 tanpa UPDATE; lalu
+    `existsByEmailAndIdNot`; balapan → `DataIntegrityViolationException` → 409.
+  - "Password baru harus berbeda" dibandingkan dengan `equals` terhadap `currentPassword` yang
+    sudah terbukti cocok (keduanya ≤ 72 byte), tanpa BCrypt kedua.
+  - Ganti password: satu `Instant` dipotong ke detik dipakai untuk `password_changed_at` dan
+    `iat` token baru (`TokenService.buat(user, iat)`), di dalam satu transaksi. Jawaban
+    `LoginResponse`. Test memakai token lama ber-`iat` satu menit lalu, karena token login di
+    detik yang sama tetap lolos (batasan K1).
+
+## Backlog (belum dijadwalkan; jangan dikerjakan tanpa persetujuan)
+
+- **BL-API-1** (ditemukan saat uji manual P.1.2, 11 Des 2026): bila baris header HTTP diawali
+  spasi (lipatan baris usang, misalnya ` Authorization: Bearer …`), server menjawab 401
+  **tanpa body** ProblemDetail, juga di endpoint lama (`GET /subscriptions`, `GET /auth/me`).
+  Keputusan B.1.4 menghendaki semua 401 ber-body `UNAUTHORIZED` dari `GlobalExceptionHandler`.
+  Aplikasi tidak pernah mengirim header seperti itu. Penyebab belum diselidiki. Rincian:
+  `docs/progress.md` repo aplikasi, entri P.1.2.
 
 ## Rahasia
 

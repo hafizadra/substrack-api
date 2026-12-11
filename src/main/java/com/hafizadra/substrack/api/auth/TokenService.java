@@ -30,7 +30,16 @@ public class TokenService {
 
     public String buat(User user) {
         // JWT menyimpan waktu dalam detik; dipotong agar exp - iat tepat sama dengan ttl.
-        Instant sekarang = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        return buat(user, Instant.now().truncatedTo(ChronoUnit.SECONDS));
+    }
+
+    /**
+     * Token dengan iat tertentu. Dipakai ganti password (US-17, P.1.2): iat harus sama
+     * persis dengan password_changed_at yang baru disimpan, supaya token ini lolos
+     * CurrentUser sedangkan token yang terbit lebih awal ditolak. {@code sekarang} harus
+     * sudah dipotong ke detik.
+     */
+    public String buat(User user, Instant sekarang) {
         JwtClaimsSet claims = JwtClaimsSet.builder()
             .subject(user.getId().toString())
             .claim("role", user.getRole().name())
