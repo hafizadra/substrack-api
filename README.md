@@ -463,3 +463,51 @@ Aturan kerja dan keputusan desain ada di [AGENTS.md](AGENTS.md).
 | B.1.7 | `POST /subscriptions`: semua validasi, `clientRef` aman diulang | Selesai |
 | B.1.8 | `PUT /subscriptions/{id}` dengan `version` (409 bila bentrok), `DELETE /subscriptions/{id}` | Selesai |
 | B.1.9 | Siap demo: README, skrip demo, contoh di Swagger, akses dari iPhone | Selesai |
+| P.1.1 | Migrasi V3 (`display_name`, `password_changed_at`), `displayName` di respons, token dicabut setelah ganti password | Direncanakan |
+| P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` | Direncanakan |
+
+### Rencana P.1: profil (US-17), belum dikerjakan
+
+Bagian ini rencana, bukan perilaku server sekarang. Endpoint di bawah belum ada dan belum
+masuk [Daftar endpoint](#daftar-endpoint). Sumber kebenaran: repo aplikasi,
+`docs/architecture.md` 7.5 dan `docs/requirements.md` US-17 (PR-1 … PR-9).
+
+**P.1.1 — migrasi `V3__profil.sql`** (nama file final ditentukan saat dikerjakan):
+
+```sql
+ALTER TABLE users
+    ADD COLUMN display_name        VARCHAR(50) NULL AFTER email,
+    ADD COLUMN password_changed_at DATETIME(3) NULL AFTER password_hash,
+    ADD CONSTRAINT chk_users_display_name CHECK (
+        display_name IS NULL
+        OR (CHAR_LENGTH(display_name) BETWEEN 1 AND 50
+            AND display_name = TRIM(display_name)));
+```
+
+- Kedua kolom nullable dan tidak diisi untuk baris lama. `password_changed_at = NULL` berarti
+  password belum pernah diganti, jadi token yang sudah ada tetap sah.
+- `UserResponse` mendapat `displayName` (bisa `null`) di jawaban register, login, dan
+  `GET /auth/me`.
+- `CurrentUser` memakai `findById` dan menolak token dengan `iat < password_changed_at` → 401
+  `UNAUTHORIZED`. `GET /auth/me` ikut lewat `CurrentUser`. `SecurityConfig` tidak berubah.
+- **Wajib sebelum backend V3 pertama kali dijalankan pada database `substrack`:**
+  `mysqldump substrack > ~/Documents/project/_review/substrack_sebelum_v3.sql` (di luar
+  repo), lalu pastikan file tidak kosong dan memuat akun demo (`grep -c`). Database
+  `substrack_test` tidak memerlukannya.
+
+**P.1.2 — tiga endpoint** (semua wajib token):
+
+| Metode | Path | Body | Kode jawaban |
+|---|---|---|---|
+| PATCH | `/api/v1/auth/me` | `{displayName}` (string atau `null`) | 200 `UserResponse`, 400 `errors.displayName`, 401 |
+| PUT | `/api/v1/auth/me/email` | `{email, currentPassword}` | 200 `UserResponse`, 400 (`errors.email`, `errors.currentPassword`), 401, 409 `EMAIL_TAKEN` |
+| PUT | `/api/v1/auth/me/password` | `{currentPassword, newPassword}` | 200 `LoginResponse` (token baru), 400 (`errors.currentPassword`, `errors.newPassword`), 401 |
+
+- Nama: di-trim, kosong = dihapus (`null`), maks 50 karakter, tanpa baris baru.
+- Password saat ini salah → 400 `VALIDATION` `errors.currentPassword` "Password saat ini
+  salah" (bukan 401), diperiksa sebelum email unik.
+- Email dinormalisasi seperti register; email sama dengan email sekarang → 200 tanpa
+  perubahan; dipakai akun lain → 409 "Email sudah digunakan". Ganti email tidak mencabut token.
+- Password baru: aturan sama dengan register; sama dengan password lama → 400
+  `errors.newPassword`. Ganti password mengisi `password_changed_at` (dipotong ke detik) dan
+  menjawab token baru dengan `iat` yang sama, jadi token lain milik akun itu ditolak.

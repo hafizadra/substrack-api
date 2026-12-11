@@ -32,6 +32,15 @@ B.1 (backend). Urutan tugas:
 | B.1.8 | Langganan: ubah (dengan `version`) dan hapus |
 | B.1.9 | Siap demo: README endpoint + contoh `curl`, Swagger, akses dari iPhone lewat IP Mac |
 
+Berikutnya P.1 (US-17 Profil), **direncanakan, belum dikerjakan**. Keputusan dan kontrak ada
+di repo aplikasi (`docs/architecture.md` 7.5, `docs/roadmap.md` P.1); ringkasan di README
+bagian "Rencana P.1".
+
+| Tugas | Isi |
+|---|---|
+| P.1.1 | Migrasi V3 (`display_name`, `password_changed_at`, CHECK), `UserResponse.displayName`, `CurrentUser` menolak `iat < password_changed_at`, `GET /auth/me` lewat `CurrentUser`. Wajib `mysqldump` database `substrack` ke `~/Documents/project/_review/substrack_sebelum_v3.sql` sebelum backend V3 pertama kali dijalankan pada database itu |
+| P.1.2 | `PATCH /auth/me`, `PUT /auth/me/email`, `PUT /auth/me/password` + test + Swagger + README |
+
 ## Teknologi (sudah final)
 
 - Java 21, Spring Boot 4.2.0, Maven Wrapper (`./mvnw`)
